@@ -61,7 +61,7 @@ function node<T extends object>(extra: T): T & Disconnectable {
 export interface FakeSource extends Disconnectable {
   type: string;
   frequency: FakeParam;
-  buffer: { getChannelData(c: number): Float32Array } | null;
+  buffer: { getChannelData(c: number): Float32Array; bytes?: ArrayBuffer } | null;
   started: number[];
   stopped: number[];
   onended: ((ev: Event) => void) | null;
@@ -76,6 +76,12 @@ export interface FakeGain extends Disconnectable {
 export interface FakeFilter extends Disconnectable {
   type: string;
   frequency: FakeParam;
+}
+
+export interface FakeBuffer {
+  getChannelData(c: number): Float32Array;
+  /** The bytes decodeAudioData was given. */
+  bytes: ArrayBuffer;
 }
 
 export interface FakeCtx {
@@ -105,6 +111,10 @@ export interface FakeCtx {
     rate: number,
   ): { getChannelData(c: number): Float32Array };
   createBufferSource(): FakeSource;
+  /** Resolves a buffer that remembers the bytes it was decoded from (see sampleOf in audio.test.ts). */
+  decodeAudioData(data: ArrayBuffer): Promise<FakeBuffer>;
+  /** Make every decodeAudioData reject, as a corrupt file does. */
+  failDecode: boolean;
 }
 
 function source(): FakeSource {
@@ -131,6 +141,7 @@ export function makeFakeCtx(): FakeCtx {
     sampleRate: 8000,
     state: "running",
     resumed: 0,
+    failDecode: false,
     destination: node({}),
     oscillators: [],
     noiseSources: [],
@@ -166,6 +177,10 @@ export function makeFakeCtx(): FakeCtx {
     },
     createBuffer(_channels, length) {
       return { getChannelData: () => new Float32Array(length) };
+    },
+    decodeAudioData(bytes) {
+      if (ctx.failDecode) return Promise.reject(new Error("EncodingError"));
+      return Promise.resolve({ getChannelData: () => new Float32Array(1), bytes });
     },
     createBufferSource() {
       const s = source();

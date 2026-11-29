@@ -30,8 +30,8 @@ Games are self-contained under `src/components/game/`. Most games are a single t
 component file (`hextris.tsx`, `tower-stacker.tsx`, `typing-speed.tsx`); non-component logic is
 progressively being extracted into same-named subdirectories as each game gets touched —
 `password-game-2/` (a full `engine/` with `rules/`, `events/`, and a seeded core, plus `stage/`
-and `sound/` layers) and `super-voltorb-flip/` (`engine.ts`, `audio.ts` with `sound-cues.ts`,
-`synth.ts` and `music.ts` behind it, `chrome.tsx`, `art/`) are
+and `sound/` layers) and `super-voltorb-flip/` (`engine.ts`, `audio.ts` with `sfx-samples.ts`,
+`sound-cues.ts`, `synth.ts` and `music.ts` behind it, `chrome.tsx`, `art/`) are
 furthest along, and `hextris/` now holds a clean-room `engine/` and `render/` with `hextris.tsx`
 left as the shell; `space-shooter/` holds several
 extracted modules (`spawning.ts`, `boss-behaviors.ts`, `sound-manager.ts`, `run-init.ts`) but
@@ -870,10 +870,13 @@ current tree on 2026-07-07.
   chat can be typed in while a banner is up. The banner wording lives in `round-result-copy.ts`
   (original text; paraphrase, never Nintendo's strings) and keeps the reserved height, 72px below
   sm and 60px from sm, which `round-result.test.tsx` pins.
-- **Super Voltorb Flip's background music and round jingles are the original recordings; its
-  effects are synthesized; and its cue lengths are a timing contract.** On 2026-10-22 Amin asked
+- **Super Voltorb Flip's music, round jingles, sound effects and risk-warning fanfare are all the
+  original recordings, and its cue lengths are a timing contract.** On 2026-10-22 Amin asked
   for the original music back ("we need to use those assets to make the right recreation", T-6535),
-  reversing the 2026-10-07 cleanup for the music only. `audio/music_intro.mp3` plays once per real
+  reversing the 2026-10-07 cleanup for the music; on 2026-11-29 he asked for the sound effects too
+  ("we had the original sound effects playing, we need to bring these back for accuracy, we want it
+  to feel exactly like the original game", T-22784), which finishes that reversal. The music
+  part: `audio/music_intro.mp3` plays once per real
   start and then `audio/music_loop.mp3` loops, at every level (`music.ts`; one `HTMLAudioElement`
   carries both so the loop starts without a fresh gesture). A "real start" is the first `playMusic`
   after a `stopMusic` (page open, unmount, hidden tab); the fade between rounds does not reset it,
@@ -886,15 +889,33 @@ current tree on 2026-07-07.
   gesture), then replayed from 0 every round. The recordings belong to Nintendo, Game
   Freak and Creatures Inc. and are used in an unofficial non-commercial fan recreation; the
   About credits, the How to play disclaimer and `public/games/super-voltorb-flip/music/CREDITS.md`
-  say so. The sound effects and the risk-warning fanfare are still generated at runtime with Web
-  Audio from the pure tables in `super-voltorb-flip/sound-cues.ts` (scheduled by `synth.ts`, behind
-  the `audio.ts` facade). The three CC0 level-band tracks are gone (git keeps them); the three CC0
-  `theme-*.mp3` files stay, unplayed, with their credits. A cue's `ms` is what the round flow waits
-  on, and that did not change with the recordings: the win sequence awaits `LEVEL_WIN_MS` (2000),
-  the risk fanfare locks the board for `RISK_WARNING_MS` (2100) plus a 500 ms beat before the flip
-  commits (muted waits the same `RISK_WARNING_MS + 500`, so muted and unmuted pacing match;
-  `__tests__/audio-timing.test.tsx` pins both), and `sfx.*` promises resolve at the cue's end even
-  with no `AudioContext`. A jingle's end timer is its cue's `ms`, not the file's length: the clear
+  say so. The sound effects and the risk-warning fanfare are the original HGSS recordings too
+  (`sfx/*.mp3`, fourteen files, about 170 KB), mapped one file per game event in
+  `super-voltorb-flip/sfx-samples.ts` exactly as the game mapped them before the 2026-10-07
+  synthesized rewrite (which follows the PlaySE calls of the original, pret/pokeheartgold
+  `voltorb_flip.c`; `__tests__/audio.test.ts` pins the table). `audio.ts` fetches each file once,
+  decodes it once with `decodeAudioData` and plays it per cue as its own
+  `AudioBufferSourceNode` through the master gain and limiter in `synth.ts` (`playSample`), so
+  rapid repeats (the payout ticks, quick flips) overlap instead of cutting each other off and mute
+  stays one switch (the master gain) for every cue. `playMusic` starts
+  `preloadSfx()`, a fetch-only warm-up of all fourteen files (no `AudioContext` before a gesture;
+  when the page already has user activation it also decodes right away); a cue whose file is still
+  loading plays when it is ready unless it would be more than 400 ms late (the fanfare is exempt),
+  and a file that fails to load or decode is silent for that cue and retried by the next one. Nothing
+  synthesized stands in for a recording any more: `sound-cues.ts` keeps its note tables only
+  because the timing constants and the `ms` of `levelClear` and `gameOver` live there, and
+  `synth.ts` keeps `scheduleCue` for its own tests. The one file of the old set that is not
+  restored is `board-reveal.mp3`: no version of the code ever played it. The three CC0
+  level-band tracks are gone (git keeps them); the three CC0 `theme-*.mp3` files stay, unplayed,
+  with their credits. A cue's `ms` is what the round flow waits on: the win sequence awaits
+  `LEVEL_WIN_MS` (2000), the risk fanfare locks the board for `RISK_WARNING_MS` plus a 500 ms beat
+  before the flip commits (muted waits the same `RISK_WARNING_MS + 500`, so muted and unmuted pacing
+  match; `__tests__/audio-timing.test.tsx` pins both), and `sfx.*` promises resolve at the end of
+  the recording (its `ms` in `sfx-samples.ts`) even with no `AudioContext`. `RISK_WARNING_MS` was
+  2100 for the synthesized fanfare and is now 3150: the original fanfare is 3.145 s long, the
+  original game waited for it to end before the flip (and the pre-synth code did too, on the
+  element's `ended` event), and holding the board for 2100 would have let the flip land on top
+  of the fanfare's last second. A jingle's end timer is its cue's `ms`, not the file's length: the clear
   jingle is 2.02 s against 2000 ms (inside the ~300 ms tolerance), the game-over jingle is 4.06 s
   against `GAME_OVER_MS` 2600, so it plays out under the next screen until `stopGameOver()` or a
   restart silences it, a mute reaches it in flight, and, since nothing awaits it, it arms no
@@ -902,8 +923,8 @@ current tree on 2026-07-07.
   tables no longer sound and only supply those lengths. Changing a cue length is a gameplay-timing
   change, not a sound tweak. The synth helpers are copied from Password Game 2's rather than
   imported, by the cross-game convention. `__tests__/assets-guard.test.ts` is an explicit
-  allowlist (below): any audio file that is not the four originals or the three kept CC0 tracks
-  fails it. The muted clear wait is `LEVEL_WIN_MS`, not a literal (T2d-1): `audio-timing.test.tsx`
+  allowlist (below): any audio file that is not the four music originals, the fourteen sound
+  effects or the three kept CC0 tracks fails it. The muted clear wait is `LEVEL_WIN_MS`, not a literal (T2d-1): `audio-timing.test.tsx`
   runs the clear wait in both modes and pins the payout start at exactly that length.
 - **Super Voltorb Flip draws its Voltorb as the original creature sprite everywhere, and
   draws everything else itself.** The Voltorb is `sprites/tile/voltorb.png` and the bomb burst is
@@ -951,15 +972,16 @@ current tree on 2026-07-07.
   Voltorb Flip" name, and shows an unofficial-fan-recreation disclaimer in the About credits and
   in the How to play modal, which now also say the Voltorb sprites and the music are the originals.
   `__tests__/assets-guard.test.ts` is an explicit allowlist of exactly the restored files (eleven
-  sprites, the sprites `LICENSE` and `NOTICE.md`, the four audio files, the three kept CC0 tracks):
-  any other image or audio file, any `sprites/upstream` path, any `sfx` folder, any asset-prep
-  script, and any audio outside this game's `audio/` and `music/` folders (Tower Stacker relies on
-  that last rule) still fails it. Widening the allowlist needs the owner's say-so and a comment
+  sprites, the sprites `LICENSE` and `NOTICE.md`, the four music files, the fourteen `sfx/` files,
+  the three kept CC0 tracks): any other image or audio file, any `sprites/upstream` path, any
+  asset-prep script, and any audio outside this game's `audio/`, `sfx/` and `music/` folders
+  (Tower Stacker relies on that last rule) still fails it. The `sfx/` folder was banned until
+  2026-11-29 (T-22784) and is allowed now, with exactly those fourteen files. Widening the allowlist needs the owner's say-so and a comment
   citing it.
 - **Tower Stacker is first-party; its rules are pinned.** No third-party code or asset ships in
   the game: the vendored upstream bundle is deleted, `no-third-party-tags.test.ts` pins that
   there is no such folder under `public/`, and `assets-guard.test.ts` allows no audio outside
-  Voltorb's `audio/` and `music/` folders (so there is no NOTICE entry; the credits say "Original game built for
+  Voltorb's `audio/`, `sfx/` and `music/` folders (so there is no NOTICE entry; the credits say "Original game built for
   this site"). The numbers that define the game are pinned by
   `tower-stacker/__tests__/engine.test.ts` and `scoring.test.ts`: perfect within 8 units of
   centre, a trim needs 4 units of overlap or the run ends, every third perfect regrows 12
