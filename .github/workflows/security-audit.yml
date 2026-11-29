@@ -93,16 +93,20 @@ jobs:
           # change both together. They live here, not in pnpm-workspace.yaml's
           # auditConfig.ignoreGhsas: that mute drops the advisory but keeps pnpm's totals, so
           # this report would fail its own parity check (see DESIGN.md).
-          # GHSA-mrhx-c7xc-m3w5 (high), approved by Amin 2026-10-30 (T-7156): zod 3.25.76 stays
-          # in the lock because @copilotkit/runtime, @copilotkit/shared and @ag-ui/client|proto
-          # hard-depend on zod 3, and @a2ui/web_core and @copilotkit/a2ui-renderer break on zod 4.
+          # GHSA-mrhx-c7xc-m3w5 (high), approved by Amin 2026-10-30 (T-7156), re-reviewed
+          # 2026-11-29 (T-22787, renewed to 2026-12-29): zod 3.25.76 stays in the lock because
+          # @copilotkit/runtime, @copilotkit/shared and @ag-ui/client|proto hard-depend on zod 3,
+          # and @a2ui/web_core and @copilotkit/a2ui-renderer break on zod 4. The advisory's only
+          # patched release is zod 4.6.6 (range < 4.6.6; zod 3.25.76 is the last 3.x), so no
+          # override can select a patched 3.x, and copilotkit 1.90.2 (the latest) still pins
+          # runtime, shared and a2ui-renderer to zod 3 (@ag-ui 1.0.5 alone now allows zod 4).
           # It is reachable (the runtime parses request data with @ag-ui/core's zod/v4 schema), but
           # only after the copilotkit route's guardRequest, readCappedBody (512 KiB) and
           # sanitizeCopilotEnvelope caps. The match is the GHSA id, not a version: on expiry, run
           # `pnpm why zod` to check that no other zod below 4.6.6 has come in, and check for a
-          # zod-4 release of that chain first.
+          # copilotkit release whose runtime, shared and a2ui-renderer accept zod 4 first.
           ignore-advisories: |
-            GHSA-mrhx-c7xc-m3w5 | expires=2026-11-28 | zod 3.25.76 is pinned by @copilotkit and @ag-ui (no zod-4 release); reachable only after the copilotkit route caps (T-7156)
+            GHSA-mrhx-c7xc-m3w5 | expires=2026-12-29 | zod 3.25.76 is pinned by @copilotkit and @ag-ui (no patched 3.x exists, the fix is 4.6.6, and copilotkit 1.90.2 still pins zod 3); reachable only after the copilotkit route caps (T-7156, re-reviewed T-22787)
 
       - name: Audit the override / resolutions table
         id: overrides
