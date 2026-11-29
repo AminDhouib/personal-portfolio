@@ -130,7 +130,7 @@ jobs:
           fail-on: critical,high
           # Keep in step with security-audit.yml, which documents each line.
           ignore-advisories: |
-            GHSA-mrhx-c7xc-m3w5 | expires=2026-11-28 | zod 3.25.76 is pinned by @copilotkit and @ag-ui (no zod-4 release); reachable only after the copilotkit route caps (T-7156)
+            GHSA-mrhx-c7xc-m3w5 | expires=2026-12-29 | zod 3.25.76 is pinned by @copilotkit and @ag-ui (no patched 3.x exists, the fix is 4.6.6, and copilotkit 1.90.2 still pins zod 3); reachable only after the copilotkit route caps (T-7156, re-reviewed T-22787)
 
   # Builds once for e2e, which downloads the tarball instead of rebuilding. Lighthouse keeps its
   # own build without the GA4 id: the gtag bootstrap cost the homepage performance score. Built with a
