@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CUES, LEVEL_WIN_MS, RISK_WARNING_MS } from "../sound-cues";
+import { SFX_SAMPLES } from "../sfx-samples";
 import { makeFakeCtx, type FakeCtx, type FakeSource } from "./fake-ctx";
 
 class FakeAudio {
@@ -95,22 +96,116 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const SFX = "/games/super-voltorb-flip/sfx";
+
+// Which original recording each game event plays, written out here (not read back from
+// SFX_SAMPLES) so a change to the map is a deliberate edit of this table. Source of truth: the
+// facade before the synthesized rewrite (audio.ts at b6f22fee^) and the PlaySE call sites of the
+// original game (pret/pokeheartgold voltorb_flip.c).
+const EVENT_FILES = {
+  flip: ["tile-flip.mp3", 0.55],
+  voltorbPop: ["voltorb-pop.mp3", 0.65],
+  payoutTickEarn: ["level-clear.mp3", 0.55],
+  payoutTickBank: ["coin-payout-one.mp3", 0.55],
+  payoutFinal: ["coin-payout-last.mp3", 0.6],
+  memoSlide: ["card-flip.mp3", 0.55],
+  memoToggle: ["memo-toggle.mp3", 0.55],
+  cursorMove: ["memo-select.mp3", 0.55],
+  invalidTap: ["invalid-tap.mp3", 0.5],
+  decide: ["decide.mp3", 0.55],
+  backButton: ["back-button.mp3", 0.55],
+  levelUp: ["level-up.mp3", 0.6],
+  levelDown: ["level-down.mp3", 0.6],
+  riskWarning: ["warning-fanfare.mp3", 0.55],
+} as const;
+
+function okResponse(url: string) {
+  return { ok: true, arrayBuffer: async () => new TextEncoder().encode(url).buffer };
+}
+
+/** A fetch stand-in: each URL answers with its own bytes (the URL text), so a decoded buffer says what it came from. */
+function stubSfxFetch(extra?: (url: string) => Promise<unknown> | undefined) {
+  const fetchMock = vi.fn(async (url: string) => extra?.(url) ?? okResponse(url));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+/** The file URL a buffer source is playing, read back from the bytes the fake decoder was given. */
+function playedUrl(s: FakeSource): string {
+  return new TextDecoder().decode(s.buffer?.bytes);
+}
+
+/** Let the fetch and decode promise chains settle (no timer advances far enough to end a cue). */
+async function settle(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+function fetchesOf(fetchMock: ReturnType<typeof stubSfxFetch>, file: string): number {
+  return fetchMock.mock.calls.filter((c) => c[0] === `${SFX}/${file}`).length;
+}
+
 describe("sfx", () => {
-  it("schedules the cue's voices and resolves when the cue ends", async () => {
+  beforeEach(() => {
+    stubSfxFetch();
+  });
+
+  it("covers every cue the game fires, once each", () => {
+    expect(Object.keys(EVENT_FILES).sort()).toEqual(Object.keys(SFX_SAMPLES).sort());
+  });
+
+  it.each(Object.entries(EVENT_FILES))(
+    "%s plays its original recording through the master gain, not a synthesized stand-in",
+    async (name, [file, volume]) => {
+      const { sfx } = await load();
+      void sfx[name as keyof typeof sfx]();
+      await settle();
+      expect(ctx.oscillators).toHaveLength(0);
+      expect(ctx.noiseSources).toHaveLength(1);
+      const src = ctx.noiseSources[0]!;
+      expect(playedUrl(src)).toBe(`${SFX}/${file}`);
+      expect(src.started).toEqual([0]);
+      // gains[0] is the master (the mute switch); the voice gain after it is the file's level.
+      expect(ctx.gains[1]!.gain.value).toBeCloseTo(volume, 6);
+    },
+  );
+
+  it("fetches each recording once, however often its cue fires", async () => {
+    const fetchMock = stubSfxFetch();
+    const { sfx } = await load();
+    void sfx.flip();
+    await settle();
+    void sfx.flip();
+    void sfx.flip();
+    await settle();
+    expect(ctx.noiseSources.filter((s) => playedUrl(s).endsWith("tile-flip.mp3"))).toHaveLength(3);
+    expect(fetchesOf(fetchMock, "tile-flip.mp3")).toBe(1);
+  });
+
+  it("rapid repeats overlap: every one gets its own voice and none cuts another off", async () => {
+    const { sfx } = await load();
+    void sfx.payoutTickBank();
+    await settle();
+    for (let i = 0; i < 5; i++) void sfx.payoutTickBank();
+    expect(ctx.noiseSources).toHaveLength(6);
+    expect(new Set(ctx.noiseSources).size).toBe(6);
+    for (const s of ctx.noiseSources) expect(s.stopped).toEqual([]);
+  });
+
+  it("resolves when the recording ends", async () => {
     const { sfx } = await load();
     let done = false;
     void sfx.flip().then(() => {
       done = true;
     });
-    expect(ctx.oscillators).toHaveLength(CUES.flip.notes.length);
-    await vi.advanceTimersByTimeAsync(CUES.flip.ms - 1);
+    await vi.advanceTimersByTimeAsync(SFX_SAMPLES.flip.ms - 1);
     expect(done).toBe(false);
     await vi.advanceTimersByTimeAsync(2);
     expect(done).toBe(true);
   });
 
-  it("holds the risk warning for exactly RISK_WARNING_MS", async () => {
+  it("holds the risk warning for exactly RISK_WARNING_MS, the length of the original fanfare", async () => {
     const { sfx } = await load();
+    expect(SFX_SAMPLES.riskWarning.ms).toBe(RISK_WARNING_MS);
     let done = false;
     void sfx.riskWarning().then(() => {
       done = true;
@@ -136,18 +231,111 @@ describe("sfx", () => {
     const { sfx, setMusicMuted } = await load();
     setMusicMuted(true);
     await expect(sfx.flip()).resolves.toBeUndefined();
-    expect(ctx.oscillators).toHaveLength(0);
+    await settle();
+    expect(ctx.noiseSources).toHaveLength(0);
   });
 
   it("silences a cue already in flight when muted, via the master gain", async () => {
     const { sfx, setMusicMuted } = await load();
     void sfx.payoutFinal();
+    await settle();
     const calls = ctx.gains[0]!.gain.calls;
     expect(ctx.gains[0]!.gain.value).toBe(1);
     setMusicMuted(true);
     expect(calls[calls.length - 1]).toMatchObject({ m: "lin", v: 0 });
     setMusicMuted(false);
     expect(calls[calls.length - 1]).toMatchObject({ m: "lin", v: 1 });
+  });
+
+  it("does not start a cue that was muted while its recording was still loading", async () => {
+    let release: () => void = () => undefined;
+    stubSfxFetch((url) =>
+      url.endsWith("tile-flip.mp3")
+        ? new Promise((resolve) => {
+            release = () => resolve(okResponse(url));
+          })
+        : undefined,
+    );
+    const { sfx, setMusicMuted } = await load();
+    void sfx.flip();
+    setMusicMuted(true);
+    release();
+    await settle();
+    expect(ctx.noiseSources).toHaveLength(0);
+  });
+
+  it("drops a cue whose recording arrives too late to belong to its moment, but never the fanfare", async () => {
+    let releaseAll: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseAll = resolve;
+    });
+    stubSfxFetch((url) => gate.then(() => okResponse(url)));
+    const { sfx } = await load();
+    void sfx.flip();
+    void sfx.riskWarning();
+    await vi.advanceTimersByTimeAsync(600);
+    releaseAll();
+    await settle();
+    expect(ctx.noiseSources.map(playedUrl)).toEqual([`${SFX}/warning-fanfare.mp3`]);
+  });
+
+  it("plays a cue whose recording arrives in time, once it is ready", async () => {
+    let releaseAll: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseAll = resolve;
+    });
+    stubSfxFetch((url) => gate.then(() => okResponse(url)));
+    const { sfx } = await load();
+    void sfx.flip();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ctx.noiseSources).toHaveLength(0);
+    releaseAll();
+    await settle();
+    expect(ctx.noiseSources.map(playedUrl)).toEqual([`${SFX}/tile-flip.mp3`]);
+  });
+
+  it("stays silent, keeps its pacing and retries on the next cue when a recording fails to load", async () => {
+    let fail = true;
+    const fetchMock = stubSfxFetch((url) =>
+      fail && url.endsWith("tile-flip.mp3") ? Promise.resolve({ ok: false }) : undefined,
+    );
+    const { sfx } = await load();
+    let done = false;
+    void sfx.flip().then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(SFX_SAMPLES.flip.ms + 1);
+    expect(ctx.noiseSources).toHaveLength(0);
+    expect(done).toBe(true);
+    fail = false;
+    void sfx.flip();
+    await settle();
+    expect(ctx.noiseSources.map(playedUrl)).toEqual([`${SFX}/tile-flip.mp3`]);
+    expect(fetchesOf(fetchMock, "tile-flip.mp3")).toBe(2);
+  });
+
+  it("stays silent and keeps its pacing when a recording cannot be decoded", async () => {
+    ctx.failDecode = true;
+    const { sfx } = await load();
+    let done = false;
+    void sfx.riskWarning().then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(RISK_WARNING_MS + 1);
+    expect(ctx.noiseSources).toHaveLength(0);
+    expect(done).toBe(true);
+  });
+
+  it("stays silent and keeps its pacing when the browser has no fetch", async () => {
+    vi.stubGlobal("fetch", undefined);
+    const { sfx } = await load();
+    let done = false;
+    void sfx.riskWarning().then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(RISK_WARNING_MS + 1);
+    expect(ctx.noiseSources).toHaveLength(0);
+    expect(done).toBe(true);
   });
 
   it("resumes a suspended context on the first cue", async () => {
@@ -171,7 +359,62 @@ describe("sfx", () => {
   });
 });
 
+describe("preloadSfx", () => {
+  it("fetches every recording once, creates no AudioContext before a gesture, and is idempotent", async () => {
+    const fetchMock = stubSfxFetch();
+    const created = vi.fn();
+    vi.stubGlobal("AudioContext", function FakeAudioContext() {
+      created();
+      return ctx;
+    });
+    const { preloadSfx } = await load();
+    preloadSfx();
+    preloadSfx();
+    await settle();
+    const urls = fetchMock.mock.calls.map((c) => c[0]).sort();
+    expect(urls).toEqual(
+      Object.values(EVENT_FILES)
+        .map(([file]) => `${SFX}/${file}`)
+        .sort(),
+    );
+    expect(created).not.toHaveBeenCalled();
+  });
+
+  it("decodes everything up front when the page already has user activation", async () => {
+    stubSfxFetch();
+    vi.stubGlobal("navigator", { userActivation: { hasBeenActive: true } });
+    const decode = vi.spyOn(ctx, "decodeAudioData");
+    const { preloadSfx, sfx } = await load();
+    preloadSfx();
+    await settle();
+    expect(decode).toHaveBeenCalledTimes(Object.keys(EVENT_FILES).length);
+    // The first flip then starts in the same tick, with nothing left to decode.
+    void sfx.flip();
+    expect(ctx.noiseSources).toHaveLength(1);
+  });
+
+  it("playMusic starts the preload, so the effects are fetched with the music", async () => {
+    const fetchMock = stubSfxFetch();
+    const { playMusic } = await load();
+    playMusic(1);
+    await settle();
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).startsWith(SFX))).toHaveLength(
+      Object.keys(EVENT_FILES).length,
+    );
+  });
+
+  it("is a no-op without fetch", async () => {
+    vi.stubGlobal("fetch", undefined);
+    const { preloadSfx } = await load();
+    expect(() => preloadSfx()).not.toThrow();
+  });
+});
+
 describe("stopAllCues", () => {
+  beforeEach(() => {
+    stubSfxFetch();
+  });
+
   it("halts every live one-shot cue and drops its end timer", async () => {
     const { sfx, stopAllCues } = await load();
     let done = false;
@@ -179,22 +422,33 @@ describe("stopAllCues", () => {
       done = true;
     });
     void sfx.flip();
+    await settle();
+    expect(ctx.noiseSources).toHaveLength(2);
     ctx.currentTime = 0.4;
     stopAllCues();
-    for (const o of ctx.oscillators) expect(lastStop(o)).toBeCloseTo(0.412, 6);
+    for (const s of ctx.noiseSources) expect(lastStop(s)).toBeCloseTo(0.412, 6);
     // The end timers are gone: nothing resolves, however long we wait.
     await vi.advanceTimersByTimeAsync(RISK_WARNING_MS * 2);
     expect(done).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("keeps a cue that was still loading from starting after the teardown", async () => {
+    const { sfx, stopAllCues } = await load();
+    void sfx.riskWarning();
+    stopAllCues();
+    await settle();
+    expect(ctx.noiseSources).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("leaves nothing to stop once the cues have ended on their own", async () => {
     const { sfx, stopAllCues } = await load();
     void sfx.flip();
-    await vi.advanceTimersByTimeAsync(CUES.flip.ms + 1);
-    const stops = ctx.oscillators.map((o) => o.stopped.length);
+    await vi.advanceTimersByTimeAsync(SFX_SAMPLES.flip.ms + 1);
+    const stops = ctx.noiseSources.map((s) => s.stopped.length);
     stopAllCues();
-    expect(ctx.oscillators.map((o) => o.stopped.length)).toEqual(stops);
+    expect(ctx.noiseSources.map((s) => s.stopped.length)).toEqual(stops);
   });
 
   it("is safe with no AudioContext", async () => {
@@ -845,6 +1099,8 @@ describe("the intro plays once per real start, not once per round", () => {
 
 describe("loop preload", () => {
   const fetchMock = vi.fn();
+  // The loop warm-up is the fetch under test; the sound-effect preload shares the same mock.
+  const loopFetches = () => fetchMock.mock.calls.filter((c) => c[0] === `${AUDIO}/music_loop.mp3`);
 
   beforeEach(() => {
     fetchMock.mockReset();
@@ -856,9 +1112,9 @@ describe("loop preload", () => {
     const { playMusic } = await load();
     playMusic(1);
     musicEls()[0]!.emit("playing");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(loopFetches()).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(3000);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(loopFetches()).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledWith(`${AUDIO}/music_loop.mp3`, {
       signal: expect.any(AbortSignal),
     });
@@ -868,7 +1124,7 @@ describe("loop preload", () => {
     const { playMusic } = await load();
     playMusic(1);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(loopFetches()).toHaveLength(0);
   });
 
   it("does not fetch the loop when autoplay is blocked and the visitor never plays", async () => {
@@ -883,7 +1139,7 @@ describe("loop preload", () => {
     const { playMusic, stopMusic, stopAllCues } = await load();
     playMusic(1);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(loopFetches()).toHaveLength(0);
     // No document listener may outlive this test.
     stopMusic();
     stopAllCues();
@@ -893,13 +1149,13 @@ describe("loop preload", () => {
     const { playMusic } = await load();
     playMusic(1);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(loopFetches()).toHaveLength(0);
     const intro = musicEls()[0]!;
     intro.emit("playing");
     intro.emit("playing");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(loopFetches()).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(3000);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(loopFetches()).toHaveLength(1);
   });
 
   it("does it once per session, not once per start", async () => {
@@ -911,7 +1167,7 @@ describe("loop preload", () => {
     playMusic(1);
     musicEls()[1]!.emit("playing");
     await vi.advanceTimersByTimeAsync(3000);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(loopFetches()).toHaveLength(1);
   });
 
   it("never warms again after a restart onto the loop", async () => {
@@ -924,7 +1180,7 @@ describe("loop preload", () => {
     playMusic(2);
     musicEls()[1]!.emit("playing");
     await vi.advanceTimersByTimeAsync(5000);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(loopFetches()).toHaveLength(1);
   });
 
   it("swallows a failed warm-up", async () => {
@@ -933,7 +1189,7 @@ describe("loop preload", () => {
     playMusic(1);
     musicEls()[0]!.emit("playing");
     await vi.advanceTimersByTimeAsync(3000);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(loopFetches()).toHaveLength(1);
     expect(musicEls()[0]!.paused).toBe(false);
   });
 

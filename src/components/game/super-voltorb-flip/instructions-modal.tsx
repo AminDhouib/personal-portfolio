@@ -135,9 +135,10 @@ export const InstructionsModal = ({ language, setModalOpen }: InstructionsModalP
 
           <p className="text-xs leading-snug text-gray-500">
             Unofficial fan recreation. Not affiliated with or endorsed by Nintendo, Creatures Inc.
-            or GAME FREAK inc. The Voltorb sprites and the music are the originals from Pokemon
-            HeartGold and SoulSilver, the property of those companies, used here in a non-commercial
-            fan project. Pokemon and Voltorb are trademarks of their owners.
+            or GAME FREAK inc. The Voltorb sprites, the music and the sound effects are the
+            originals from Pokemon HeartGold and SoulSilver, the property of those companies, used
+            here in a non-commercial fan project. Pokemon and Voltorb are trademarks of their
+            owners.
           </p>
         </div>
       </div>
