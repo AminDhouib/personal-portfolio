@@ -189,7 +189,12 @@ style suggestions.
   out) is how an approved advisory exception is made, and it never applies to the override
   check. The same list sits in this workflow's report step and in ci.yml's dependency-audit job,
   which also gates through the action in report mode; change both together. One is in effect:
-  GHSA-mrhx-c7xc-m3w5, zod 3.25.76 under @copilotkit and @ag-ui (T-7156). An expired line turns
+  GHSA-mrhx-c7xc-m3w5, zod 3.25.76 under @copilotkit and @ag-ui (T-7156). It was re-reviewed on
+  2026-11-29 (T-22787) and renewed to 2026-12-29: the advisory is still open, its only patched
+  release is zod 4.6.6 (no patched 3.x exists, so no override can fix it), and copilotkit 1.90.2
+  still pins runtime, shared and a2ui-renderer to zod 3, so the fix waits on a CopilotKit release
+  that accepts zod 4. Exposure stays bounded by the copilotkit route's origin check, 20
+  requests a minute per IP, 512 KiB body cap and envelope caps. An expired line turns
   both jobs red until it is re-reviewed. `auditConfig.ignoreGhsas` in `pnpm-workspace.yaml` is
   not a substitute. pnpm drops a muted advisory from its list but keeps it in
   `metadata.vulnerabilities`, which is what the action reads. So with no ignores the job stays
