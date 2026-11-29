@@ -19,7 +19,7 @@ interface PostFxProps {
 
 export function PostFx({ enabled, intensity }: PostFxProps) {
   const caOffset = useMemo(
-    () => new THREE.Vector2(0.0008 * intensity, 0.0008 * intensity),
+    () => new THREE.Vector2(0.0005 * intensity, 0.0005 * intensity),
     [intensity],
   );
   if (!enabled) return null;
