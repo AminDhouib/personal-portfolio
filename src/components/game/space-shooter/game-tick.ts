@@ -32,6 +32,7 @@ import {
   spawnCoin,
   fireBullets,
   spawnExplosion,
+  explosionScale,
   spawnScorePopup,
   spawnShipDebris,
   spawnPowerUp,
@@ -130,7 +131,7 @@ export function runTick(
     if (age >= 1) {
       g.explosions.splice(i, 1);
     } else {
-      e.scale = 0.3 + age * 2.6;
+      e.scale = explosionScale(e.baseScale, age);
       e.opacity = Math.max(0, 1 - age);
     }
   }
