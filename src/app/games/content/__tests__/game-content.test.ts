@@ -69,16 +69,17 @@ describe("GAME_CONTENT", () => {
     expect(credits).toMatch(/Nintendo/);
   });
 
-  it("says the Voltorb sprites and the music are the Nintendo originals, and the rest is not", () => {
+  it("says the Voltorb sprites, the music and the sound effects are the Nintendo originals, and the rest is not", () => {
     const byLabel = new Map(
       GAME_CONTENT["super-voltorb-flip"].credits.map((c) => [c.label, c.detail]),
     );
-    for (const label of ["Music", "Voltorb sprites"]) {
+    for (const label of ["Music and sound effects", "Voltorb sprites"]) {
       expect(byLabel.get(label), label).toMatch(/original/i);
       expect(byLabel.get(label), label).toMatch(/Nintendo, Creatures Inc. and GAME FREAK inc./);
       expect(byLabel.get(label), label).toMatch(/non-commercial fan recreation/);
     }
-    expect(byLabel.get("Sound effects and other artwork")).toMatch(/^Original/);
+    expect(byLabel.get("Music and sound effects")).toMatch(/sound effects and the risk warning/);
+    expect(byLabel.get("Other artwork")).toMatch(/^Original/);
   });
 
   it("credits Neal Agarwal's The Password Game on The Password Game 2", () => {

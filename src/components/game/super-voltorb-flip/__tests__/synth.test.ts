@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { createMaster, scheduleCue, setMasterMuted } from "../synth";
+import { createMaster, playSample, scheduleCue, setMasterMuted } from "../synth";
 import type { Cue } from "../sound-cues";
 import { makeFakeCtx } from "./fake-ctx";
 
@@ -124,5 +124,63 @@ describe("scheduleCue", () => {
     expect(noise.disconnected).toBe(1);
     expect(ctx.filters[0]!.disconnected).toBe(1);
     expect(ctx.gains[3]!.disconnected).toBe(1);
+  });
+});
+
+describe("playSample", () => {
+  const BUFFER = { getChannelData: () => new Float32Array(1) };
+
+  it("plays the buffer once at the given level, starting at the given time", () => {
+    const ctx = makeFakeCtx();
+    const master = createMaster(ctx, false);
+    playSample(ctx, master.out, BUFFER, 0.55, 3);
+    expect(ctx.oscillators).toHaveLength(0);
+    expect(ctx.noiseSources).toHaveLength(1);
+    const src = ctx.noiseSources[0]!;
+    expect(src.buffer).toBe(BUFFER);
+    expect(src.started).toEqual([3]);
+    // gains[0] is the master; the voice gain is a plain level, no envelope: the file has its own.
+    expect(ctx.gains[1]!.gain.value).toBe(0.55);
+    expect(ctx.gains[1]!.gain.calls).toEqual([]);
+  });
+
+  it("gives each play its own source and gain, so repeats overlap", () => {
+    const ctx = makeFakeCtx();
+    const master = createMaster(ctx, false);
+    playSample(ctx, master.out, BUFFER, 0.5, 0);
+    playSample(ctx, master.out, BUFFER, 0.5, 0.02);
+    expect(ctx.noiseSources).toHaveLength(2);
+    expect(ctx.gains).toHaveLength(3);
+    expect(ctx.noiseSources[0]!.stopped).toEqual([]);
+  });
+
+  it("disconnects the voice from the graph when the recording ends", () => {
+    const ctx = makeFakeCtx();
+    const master = createMaster(ctx, false);
+    playSample(ctx, master.out, BUFFER, 0.5, 0);
+    const src = ctx.noiseSources[0]!;
+    src.onended?.(new Event("ended"));
+    expect(src.disconnected).toBe(1);
+    expect(ctx.gains[1]!.disconnected).toBe(1);
+  });
+
+  it("stop() fades the voice to silence and stops the source just after, without a click", () => {
+    const ctx = makeFakeCtx();
+    const master = createMaster(ctx, false);
+    const handle = playSample(ctx, master.out, BUFFER, 0.5, 0);
+    ctx.currentTime = 1;
+    handle.stop();
+    const calls = ctx.gains[1]!.gain.calls;
+    expect(calls[calls.length - 1]).toEqual({ m: "lin", v: 0, t: 1.01 });
+    expect(ctx.noiseSources[0]!.stopped[0]).toBeCloseTo(1.012, 6);
+  });
+
+  it("a muted master silences it through the master gain, not the voice", () => {
+    const ctx = makeFakeCtx();
+    const master = createMaster(ctx, false);
+    playSample(ctx, master.out, BUFFER, 0.5, 0);
+    setMasterMuted(master, true);
+    const calls = ctx.gains[0]!.gain.calls;
+    expect(calls[calls.length - 1]).toMatchObject({ m: "lin", v: 0 });
   });
 });

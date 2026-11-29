@@ -99,6 +99,14 @@ const nextConfig: NextConfig = {
           { key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=604800" },
         ],
       },
+      {
+        // The Super Voltorb Flip sound effects (14 files, about 170 KB, all fetched when the
+        // music starts). Same policy and same reason as the music above.
+        source: "/games/super-voltorb-flip/sfx/(.*)\\.mp3",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=604800" },
+        ],
+      },
     ];
   },
 };
