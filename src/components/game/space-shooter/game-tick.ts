@@ -770,10 +770,10 @@ export function runTick(
         if (dx * dx + dy * dy + dz * dz < r * r) {
           o.hp -= b.damage;
           b.hp -= 1;
-          spawnExplosion(g, b.x, b.y, b.z, b.color, 240, 0.18);
+          spawnExplosion(g, b.x, b.y, b.z, b.color, 240, 0.3);
           if (b.hp <= 0) g.bullets.splice(j, 1);
           if (o.hp <= 0) {
-            spawnExplosion(g, o.x, o.y, o.z, "#fb923c", 600, 0.35);
+            spawnExplosion(g, o.x, o.y, o.z, "#fb923c", 600, 0.9);
             g.shakeTrauma = Math.min(1, g.shakeTrauma + 0.12 + o.size * 0.08);
             g.obstacles.splice(i, 1);
             const basePoints = 12 + Math.floor(o.size * 8);
