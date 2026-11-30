@@ -174,6 +174,9 @@ export interface Explosion {
   z: number;
   startedAt: number;
   color: string;
+  // The spawn-time size the caller asked for (spawnExplosion's `scale`); the
+  // live `scale` below is derived from it every tick by `explosionScale`.
+  baseScale: number;
   scale: number;
   opacity: number;
   duration: number;
