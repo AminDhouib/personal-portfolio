@@ -61,11 +61,13 @@ function node<T extends object>(extra: T): T & Disconnectable {
 export interface FakeSource extends Disconnectable {
   type: string;
   frequency: FakeParam;
-  buffer: { getChannelData(c: number): Float32Array; bytes?: ArrayBuffer } | null;
+  buffer: { duration: number; getChannelData(c: number): Float32Array; bytes?: ArrayBuffer } | null;
+  /** The offset argument of each start() call, in call order. */
+  offsets: (number | undefined)[];
   started: number[];
   stopped: number[];
   onended: ((ev: Event) => void) | null;
-  start(t: number): void;
+  start(t: number, offset?: number): void;
   stop(t: number): void;
 }
 
@@ -79,6 +81,7 @@ export interface FakeFilter extends Disconnectable {
 }
 
 export interface FakeBuffer {
+  duration: number;
   getChannelData(c: number): Float32Array;
   /** The bytes decodeAudioData was given. */
   bytes: ArrayBuffer;
@@ -109,12 +112,14 @@ export interface FakeCtx {
     channels: number,
     length: number,
     rate: number,
-  ): { getChannelData(c: number): Float32Array };
+  ): { duration: number; getChannelData(c: number): Float32Array };
   createBufferSource(): FakeSource;
   /** Resolves a buffer that remembers the bytes it was decoded from (see sampleOf in audio.test.ts). */
   decodeAudioData(data: ArrayBuffer): Promise<FakeBuffer>;
   /** Make every decodeAudioData reject, as a corrupt file does. */
   failDecode: boolean;
+  /** The duration, in seconds, every decoded buffer reports. */
+  sampleDuration: number;
 }
 
 function source(): FakeSource {
@@ -123,10 +128,12 @@ function source(): FakeSource {
     frequency: param(),
     buffer: null,
     started: [],
+    offsets: [],
     stopped: [],
     onended: null,
-    start(t) {
+    start(t, offset) {
       s.started.push(t);
+      s.offsets.push(offset);
     },
     stop(t) {
       s.stopped.push(t);
@@ -142,6 +149,7 @@ export function makeFakeCtx(): FakeCtx {
     state: "running",
     resumed: 0,
     failDecode: false,
+    sampleDuration: 5,
     destination: node({}),
     oscillators: [],
     noiseSources: [],
@@ -176,11 +184,15 @@ export function makeFakeCtx(): FakeCtx {
       });
     },
     createBuffer(_channels, length) {
-      return { getChannelData: () => new Float32Array(length) };
+      return { duration: 0, getChannelData: () => new Float32Array(length) };
     },
     decodeAudioData(bytes) {
       if (ctx.failDecode) return Promise.reject(new Error("EncodingError"));
-      return Promise.resolve({ getChannelData: () => new Float32Array(1), bytes });
+      return Promise.resolve({
+        duration: ctx.sampleDuration,
+        getChannelData: () => new Float32Array(1),
+        bytes,
+      });
     },
     createBufferSource() {
       const s = source();

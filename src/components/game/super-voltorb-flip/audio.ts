@@ -176,62 +176,77 @@ export function preloadSfx(): void {
   if (typeof navigator !== "undefined" && navigator.userActivation?.hasBeenActive) getMaster();
 }
 
-interface LiveCue {
-  timer: number;
-  handle: CueHandle | null;
-  cancelled: boolean;
-}
-
-// One-shot cues still sounding, so stopAllCues() can silence them on unmount.
-const liveCues = new Set<LiveCue>();
+// Two things outlive a cue's nominal length and must stay cancellable: a recording that is still
+// loading, and a voice that is still sounding (the timer and the source end are two clocks). So the
+// gameplay-completion timers, the sounding voices and the loads in flight are tracked on their
+// own: `completionTimers` (cleared by teardown, never resolving a cancelled cue), `voices` (until
+// the source's `ended`), and `generation` (bumped by teardown, so a load that finishes after it
+// is ignored).
+const completionTimers = new Set<number>();
+const voices = new Set<CueHandle>();
+let generation = 0;
 
 function playCue(name: SfxName): Promise<void> {
   const sample = SFX_SAMPLES[name];
   return new Promise((resolve) => {
     if (globalMuted || typeof window === "undefined") return resolve();
     const m = getMaster();
-    // Resolve at the recording's end even without audio, so gameplay that awaits a
+    const askedAt = Date.now();
+    const asked = generation;
+    // Resolve at the recording's nominal end even without audio, so gameplay that awaits a
     // cue (the risk fanfare gating the board) keeps the same pacing.
-    const live: LiveCue = {
-      handle: null,
-      cancelled: false,
-      timer: window.setTimeout(() => {
-        liveCues.delete(live);
-        resolve();
-      }, sample.ms),
-    };
-    liveCues.add(live);
+    const timer = window.setTimeout(() => {
+      completionTimers.delete(timer);
+      resolve();
+    }, sample.ms);
+    completionTimers.add(timer);
     if (!m) return;
     wake(m);
-    const start = (buffer: BufferLike) => {
-      live.handle = playSample(m.ctx, m.out, buffer, sample.volume, m.ctx.currentTime);
+    // `lateMs` is how far into the cue's own timeline the sound starts. A recording that loaded
+    // late starts there, not from the top, so it still ends when the timer does and the fanfare
+    // never sounds over the flip it gates.
+    const start = (buffer: BufferLike, lateMs: number) => {
+      const handle = playSample(
+        m.ctx,
+        m.out,
+        buffer,
+        sample.volume,
+        m.ctx.currentTime,
+        lateMs / 1000,
+        () => voices.delete(handle),
+      );
+      voices.add(handle);
     };
     const ready = decoded.get(name);
-    if (ready) return start(ready);
-    const askedAt = Date.now();
+    if (ready) return start(ready, 0);
     void decodeSample(name, m).then((buffer) => {
-      if (!buffer || live.cancelled || globalMuted) return;
-      if (name !== "riskWarning" && Date.now() - askedAt > MAX_LATE_MS) return;
-      start(buffer);
+      if (!buffer || asked !== generation || globalMuted) return;
+      // The hidden-tab handler stops the music; a cue that finishes loading after the tab was
+      // hidden stays silent too.
+      if (typeof document !== "undefined" && document.hidden) return;
+      const lateMs = Date.now() - askedAt;
+      if (lateMs >= sample.ms || lateMs / 1000 >= buffer.duration) return;
+      if (name !== "riskWarning" && lateMs > MAX_LATE_MS) return;
+      start(buffer, lateMs);
     });
   });
 }
 
 /**
- * The game's teardown for cues and gesture listeners: silence every one-shot cue still sounding,
- * drop its end timer and remove the armed jingle-unlock listeners. A cancelled
- * cue's promise never resolves: its only awaiter is the component being torn
- * down, and resolving it would release a lock on a board nobody sees.
+ * The game's teardown for cues and gesture listeners: silence every voice still sounding (even
+ * one past its nominal length), drop the end timers, make every recording still loading start
+ * nothing when it lands, and remove the armed jingle-unlock listeners. A cancelled cue's promise
+ * never resolves: its only awaiter is the component being torn down, and resolving it would
+ * release a lock on a board nobody sees.
  */
 export function stopAllCues(): void {
   disarmUnlockListeners?.();
   if (typeof window === "undefined") return;
-  for (const live of liveCues) {
-    live.cancelled = true;
-    window.clearTimeout(live.timer);
-    live.handle?.stop();
-  }
-  liveCues.clear();
+  generation += 1;
+  for (const timer of completionTimers) window.clearTimeout(timer);
+  completionTimers.clear();
+  for (const voice of voices) voice.stop();
+  voices.clear();
 }
 
 // One-shot effects. Each returns a promise that resolves when the cue ends;
