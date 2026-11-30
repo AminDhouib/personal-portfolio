@@ -144,6 +144,16 @@ function fetchesOf(fetchMock: ReturnType<typeof stubSfxFetch>, file: string): nu
   return fetchMock.mock.calls.filter((c) => c[0] === `${SFX}/${file}`).length;
 }
 
+/** A fetch that holds every recording back until `release()`, plus the spy to read its calls. */
+function holdSfxFetch() {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetchMock = stubSfxFetch((url) => gate.then(() => okResponse(url)));
+  return { release, fetchMock };
+}
+
 describe("sfx", () => {
   beforeEach(() => {
     stubSfxFetch();
@@ -248,50 +258,95 @@ describe("sfx", () => {
   });
 
   it("does not start a cue that was muted while its recording was still loading", async () => {
-    let release: () => void = () => undefined;
-    stubSfxFetch((url) =>
-      url.endsWith("tile-flip.mp3")
-        ? new Promise((resolve) => {
-            release = () => resolve(okResponse(url));
-          })
-        : undefined,
-    );
+    const { release, fetchMock } = holdSfxFetch();
+    const decode = vi.spyOn(ctx, "decodeAudioData");
     const { sfx, setMusicMuted } = await load();
     void sfx.flip();
+    // The fetch starts in a microtask: wait until it is really pending before muting.
+    await settle();
+    expect(fetchesOf(fetchMock, "tile-flip.mp3")).toBe(1);
     setMusicMuted(true);
+    release();
+    await settle();
+    expect(decode).toHaveBeenCalled();
+    expect(ctx.noiseSources).toHaveLength(0);
+  });
+
+  it("drops a cue whose recording arrives too late to belong to its moment, but never the fanfare", async () => {
+    const { release } = holdSfxFetch();
+    const { sfx } = await load();
+    void sfx.flip();
+    void sfx.riskWarning();
+    await vi.advanceTimersByTimeAsync(600);
+    release();
+    await settle();
+    expect(ctx.noiseSources.map(playedUrl)).toEqual([`${SFX}/warning-fanfare.mp3`]);
+  });
+
+  it("plays a cue whose recording arrives in time, from the point its own timeline has reached", async () => {
+    const { release } = holdSfxFetch();
+    const { sfx } = await load();
+    void sfx.flip();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ctx.noiseSources).toHaveLength(0);
+    release();
+    await settle();
+    expect(ctx.noiseSources.map(playedUrl)).toEqual([`${SFX}/tile-flip.mp3`]);
+    expect(ctx.noiseSources[0]!.offsets[0]).toBeCloseTo(0.1, 6);
+  });
+
+  it("starts a cue that was ready at once from the top of the recording", async () => {
+    const { sfx } = await load();
+    void sfx.flip();
+    await settle();
+    void sfx.flip();
+    expect(ctx.noiseSources[1]!.offsets).toEqual([0]);
+  });
+
+  it("a fanfare that loads 1000 ms late starts 1 s in and is over before the board is released", async () => {
+    ctx.sampleDuration = 3.145;
+    const { release } = holdSfxFetch();
+    const { sfx } = await load();
+    let doneAt = -1;
+    const t0 = Date.now();
+    void sfx.riskWarning().then(() => {
+      doneAt = Date.now() - t0;
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    release();
+    await settle();
+    const offset = ctx.noiseSources[0]!.offsets[0]!;
+    expect(offset).toBeCloseTo(1, 6);
+    await vi.advanceTimersByTimeAsync(RISK_WARNING_MS);
+    // The board is released at the fixed contract, and the sound ends (1000 ms + the rest of the
+    // recording) no later than that.
+    expect(doneAt).toBe(RISK_WARNING_MS);
+    expect(1000 + (3.145 - offset) * 1000).toBeLessThanOrEqual(doneAt);
+  });
+
+  it("skips a recording whose whole timeline has already passed when it loads", async () => {
+    const { release } = holdSfxFetch();
+    const { sfx } = await load();
+    void sfx.riskWarning();
+    await vi.advanceTimersByTimeAsync(RISK_WARNING_MS + 50);
     release();
     await settle();
     expect(ctx.noiseSources).toHaveLength(0);
   });
 
-  it("drops a cue whose recording arrives too late to belong to its moment, but never the fanfare", async () => {
-    let releaseAll: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      releaseAll = resolve;
-    });
-    stubSfxFetch((url) => gate.then(() => okResponse(url)));
+  it("stays silent when the tab was hidden while the recording loaded", async () => {
+    const { release } = holdSfxFetch();
     const { sfx } = await load();
-    void sfx.flip();
     void sfx.riskWarning();
-    await vi.advanceTimersByTimeAsync(600);
-    releaseAll();
-    await settle();
-    expect(ctx.noiseSources.map(playedUrl)).toEqual([`${SFX}/warning-fanfare.mp3`]);
-  });
-
-  it("plays a cue whose recording arrives in time, once it is ready", async () => {
-    let releaseAll: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      releaseAll = resolve;
-    });
-    stubSfxFetch((url) => gate.then(() => okResponse(url)));
-    const { sfx } = await load();
-    void sfx.flip();
     await vi.advanceTimersByTimeAsync(100);
-    expect(ctx.noiseSources).toHaveLength(0);
-    releaseAll();
-    await settle();
-    expect(ctx.noiseSources.map(playedUrl)).toEqual([`${SFX}/tile-flip.mp3`]);
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    try {
+      release();
+      await settle();
+      expect(ctx.noiseSources).toHaveLength(0);
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+    }
   });
 
   it("stays silent, keeps its pacing and retries on the next cue when a recording fails to load", async () => {
@@ -433,6 +488,44 @@ describe("stopAllCues", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("a cue still loading at teardown starts nothing when its recording lands, even past its nominal length", async () => {
+    const { release } = holdSfxFetch();
+    const { sfx, stopAllCues } = await load();
+    void sfx.flip();
+    void sfx.riskWarning();
+    // The flip's timer (581 ms) has fired by now; the fanfare's (3150 ms) has not.
+    await vi.advanceTimersByTimeAsync(2000);
+    stopAllCues();
+    release();
+    await settle();
+    expect(ctx.noiseSources).toHaveLength(0);
+  });
+
+  it("stops a voice that is still sounding after its nominal timer fired", async () => {
+    const { release } = holdSfxFetch();
+    const { sfx, stopAllCues } = await load();
+    void sfx.flip();
+    await vi.advanceTimersByTimeAsync(100);
+    release();
+    await settle();
+    expect(ctx.noiseSources).toHaveLength(1);
+    // 600 ms: past the 581 ms timer, but the source has not ended (the fake never ends it).
+    await vi.advanceTimersByTimeAsync(500);
+    ctx.currentTime = 1;
+    stopAllCues();
+    expect(ctx.noiseSources[0]!.stopped).toHaveLength(1);
+    expect(lastStop(ctx.noiseSources[0]!)).toBeCloseTo(1.012, 6);
+  });
+
+  it("forgets a voice once its source has ended, so teardown does not stop it again", async () => {
+    const { sfx, stopAllCues } = await load();
+    void sfx.flip();
+    await settle();
+    ctx.noiseSources[0]!.onended?.(new Event("ended"));
+    stopAllCues();
+    expect(ctx.noiseSources[0]!.stopped).toEqual([]);
+  });
+
   it("keeps a cue that was still loading from starting after the teardown", async () => {
     const { sfx, stopAllCues } = await load();
     void sfx.riskWarning();
@@ -446,6 +539,8 @@ describe("stopAllCues", () => {
     const { sfx, stopAllCues } = await load();
     void sfx.flip();
     await vi.advanceTimersByTimeAsync(SFX_SAMPLES.flip.ms + 1);
+    // A browser fires `ended` when the recording is over.
+    for (const src of ctx.noiseSources) src.onended?.(new Event("ended"));
     const stops = ctx.noiseSources.map((s) => s.stopped.length);
     stopAllCues();
     expect(ctx.noiseSources.map((s) => s.stopped.length)).toEqual(stops);
