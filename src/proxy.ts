@@ -2,10 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/env";
 import { isPosthogProxyPath, slashlessRedirectTarget } from "@/lib/posthog-proxy";
 import { planPosthogProxyForward, posthogUpstreamHeaders } from "@/lib/posthog-proxy-forward";
+import { removedGameRedirectTarget } from "@/lib/removed-routes";
 
-// Next 16's renamed middleware (the file convention is `proxy`, Node runtime). It does two jobs,
-// both because next.config.ts sets `skipTrailingSlashRedirect: true`; DESIGN.md's register
-// entries "First-party PostHog path" and "Trailing slashes are redirected in proxy.ts" say why.
+// Next 16's renamed middleware (the file convention is `proxy`, Node runtime). It does three jobs.
+// The first and last exist because next.config.ts sets `skipTrailingSlashRedirect: true`;
+// DESIGN.md's register entries "First-party PostHog path" and "Trailing slashes are redirected in
+// proxy.ts" say why. The middle one keeps the URLs of removed games from answering 404.
 export function proxy(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
 
@@ -27,7 +29,14 @@ export function proxy(request: NextRequest): NextResponse {
       : NextResponse.next({ request: { headers } });
   }
 
-  // 2. Next's default trailing-slash redirect, which skipTrailingSlashRedirect switched off for
+  // 2. A removed game's URL (src/lib/removed-routes.ts): one permanent hop to the games hub, with
+  // or without a trailing slash, so the slash redirect below never makes it two.
+  const removed = removedGameRedirectTarget(pathname);
+  if (removed) {
+    return NextResponse.redirect(new URL(removed, request.url), 308);
+  }
+
+  // 3. Next's default trailing-slash redirect, which skipTrailingSlashRedirect switched off for
   // the whole site. 308 to the slashless form, query kept, so a page never answers 200 on a
   // duplicate `/about/` URL. The target is resolved against the request's own URL (same scheme and
   // host the visitor used): a hand-built relative Location header makes the Next server throw
