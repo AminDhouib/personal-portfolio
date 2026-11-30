@@ -43,13 +43,7 @@ describe("Game section", () => {
   it("links every featured game and the hub as crawlable anchors", () => {
     render(<Game />);
     const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
-    expect(hrefs).toEqual([
-      "/games/super-voltorb-flip",
-      "/games/hextris",
-      "/games/script-knight",
-      "/games/failover",
-      "/games",
-    ]);
+    expect(hrefs).toEqual(["/games/super-voltorb-flip", "/games/hextris", "/games"]);
   });
 
   it("wraps the playable game in a data-motion-exempt contents element (reduced-motion net)", () => {
