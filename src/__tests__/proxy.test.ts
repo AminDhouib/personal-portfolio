@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { config, proxy } from "@/proxy";
 import { POSTHOG_PROXY_PATH } from "@/lib/posthog-proxy";
 
-// src/proxy.ts is the Next 16 proxy (the renamed middleware). It does two jobs: first-party
-// PostHog forwarding, and the slashless redirect that skipTrailingSlashRedirect (next.config.ts)
-// switched off globally. Both are pinned here against real NextRequest/NextResponse objects.
+// src/proxy.ts is the Next 16 proxy (the renamed middleware). It does three jobs: first-party
+// PostHog forwarding, the permanent redirect for removed games' URLs, and the slashless redirect
+// that skipTrailingSlashRedirect (next.config.ts) switched off globally. All are pinned here against real NextRequest/NextResponse objects.
 
 const ORIGIN = "https://amindhou.com";
 const INTERNAL = "http://posthog-capture.internal";
@@ -189,6 +189,41 @@ describe("proxy: trailing slashes on ordinary paths", () => {
   });
 });
 
+describe("proxy: removed games", () => {
+  // Failover and Script Knight were removed (T-22786). Their URLs answer one permanent redirect
+  // to the hub instead of a 404; the redirect is the same 308 the slashless rule uses.
+  it.each([
+    "/games/failover",
+    "/games/script-knight",
+    "/games/failover/",
+    "/games/script-knight/",
+    "/games/failover/opengraph-image",
+    "/games/script-knight/opengraph-image-1abc",
+    "/games/failover/opengraph-image.png",
+    "/games/script-knight/opengraph-image.png",
+    "/games/script-knight/a/b.svg",
+  ])("redirects %s to the games hub in one permanent hop", async (path) => {
+    const response = await proxy(request(path));
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe(`${ORIGIN}/games`);
+  });
+
+  it("drops the old page's query string", async () => {
+    const response = await proxy(request("/games/script-knight?tower=narrow-path"));
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe(`${ORIGIN}/games`);
+  });
+
+  it.each(["/games", "/games/hextris", "/games/failover-notes", "/games/script-knights"])(
+    "does not redirect %s",
+    async (path) => {
+      const response = await proxy(request(path));
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.status).toBe(200);
+    },
+  );
+});
+
 describe("proxy: matcher", () => {
   // Next compiles the matcher source with path-to-regexp and wraps it (data-route prefix and
   // suffix, optional trailing delimiter); getMiddlewareMatchers is that exact step, so the tests
@@ -200,13 +235,44 @@ describe("proxy: matcher", () => {
       nextConfig: Record<string, never>,
     ): Array<{ regexp: string }>;
   };
-  const compiled = getMiddlewareMatchers(config.matcher, {})[0];
-  if (!compiled) throw new Error("expected one compiled matcher");
-  const matcherRegExp = new RegExp(compiled.regexp);
-  const matches = (path: string) => matcherRegExp.test(path);
+  // The proxy runs when ANY compiled entry matches.
+  const compiled = getMiddlewareMatchers(config.matcher, {}).map((m) => new RegExp(m.regexp));
+  const matches = (path: string) => compiled.some((regexp) => regexp.test(path));
 
-  it("is a single statically-analysable pattern", () => {
-    expect(config.matcher).toHaveLength(1);
+  it("is one catch-all pattern plus one entry per removed game, all static strings", () => {
+    expect(config.matcher).toEqual([
+      expect.stringMatching(/^\/\(\(\?!_next\/static/),
+      "/games/failover/:path*",
+      "/games/script-knight/:path*",
+    ]);
+    expect(compiled).toHaveLength(3);
+  });
+
+  // The catch-all skips any path ending in a static-file extension, so the removed games' own
+  // trees are matched by their own entries: the old share image must be redirected, not 404.
+  it("runs for the removed games' trees even where a file extension would skip them", () => {
+    for (const path of [
+      "/games/failover/opengraph-image.png",
+      "/games/script-knight/opengraph-image.png",
+      "/games/script-knight/opengraph-image-1abc.png",
+      "/games/failover/a/b.svg",
+      "/games/failover/x.js",
+    ]) {
+      expect(matches(path), path).toBe(true);
+    }
+  });
+
+  it("does not widen what skips the proxy for any other path", () => {
+    for (const path of [
+      "/games/hextris/opengraph-image.png",
+      "/games/failover.png",
+      "/games/failover-notes/x.png",
+      "/games/script-knights/x.png",
+      "/games/x/failover/y.png",
+      "/logo.svg",
+    ]) {
+      expect(matches(path), path).toBe(false);
+    }
   });
 
   it("runs for pages, the proxy path and trailing-slash lookalikes of files", () => {
@@ -216,6 +282,8 @@ describe("proxy: matcher", () => {
       "/about/",
       "/games/hextris",
       "/games/hextris/",
+      "/games/failover",
+      "/games/script-knight/",
       `${POSTHOG_PROXY_PATH}/e/`,
       "/robots.txt/",
       "/favicon.ico/",

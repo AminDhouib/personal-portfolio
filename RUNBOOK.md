@@ -277,7 +277,8 @@ DELETE FROM arcade_players WHERE id = '<uuid>' RETURNING id, handle;
 wrote a row trims its board back to the top 1000 by score (ties by earliest). So a board
 that looks capped at exactly 1000 rows is working as designed, and a player whose score fell
 outside the top 1000 has no row there (the API answers `you: null` for them on that board).
-`arcade_players` rows are not pruned (see DESIGN.md Known debt). `GET /api/arcade/scores` is
+Script Knight and Failover (removed 2026-11-29) left `arcade_scores` rows behind on purpose: nothing reads
+them and the API answers 400 for those game ids (DESIGN.md, Arcade backend). `arcade_players` rows are not pruned (see DESIGN.md Known debt). `GET /api/arcade/scores` is
 rate limited to 120 reads per 60 s per client IP; a client over it gets a 429 with `Retry-After`,
 and the in-memory counter resets when the app restarts. POST stays at 10 per 60 s.
 
@@ -418,14 +419,6 @@ described above (drives Swarm auto-restart on a wedged/crashed process only).
 **Does not exist**: any uptime pinger or external synthetic monitoring, and no alerting/paging of
 any kind. Nobody is notified if the site goes down — you find out by checking, or a visitor tells
 you.
-
-**Failover verifier (SHADOW rollout)**: every daily verification writes one `failover.verify` line
-(warn level, scope `arcade:failover-verify`, a JSON body with `outcome`, `reason`, `drift`, the
-claim and the replay). Find them by searching the app container's logs (see Logs above) for
-`failover.verify`; count `"outcome":"rejected"` and `"outcome":"shadow-accepted"` against the passes.
-From #141 on, `failover.verify` lines with reason `too many replays, try again shortly` (per-client/process
-cap 429s) or `the verifier is busy, try again` (503s) are excluded from the legitimate-failure count
-(both strings live in `src/lib/arcade/verify-reasons.ts`).
 
 **AI-chat run failures**: these now reach Sentry, as of 2026-07-31. CopilotKit reports them as
 `RUN_ERROR` events inside the SSE stream while still answering HTTP 200, so nothing throws
@@ -686,15 +679,6 @@ last thing in the file. It shares specificity with the base rules it overrides (
 order — is what decides, not the media query. Moving this block earlier in the file would
 silently stop it from winning. To emulate the preference in a browser for testing, use the
 `--force-prefers-reduced-motion` flag rather than OS-level settings.
-
-### Script Knight's sandbox needs real Workers
-
-jsdom has no `Worker`, so unit tests cover the sandbox in pieces: `worker-core.ts` (the worker's
-whole body) is driven with a fake `post` and scope, and `run-client.ts` with a fake Worker and
-fake timers. Neither proves the bundled worker file loads, that `lockDown` can remove every name
-in a real worker scope, or that the watchdog kills a real infinite loop. Only a real browser
-does: the e2e spec runs a program against a production build. If a Script Knight run reports
-"The sandbox stopped unexpectedly" in a real browser, check the worker chunk first.
 
 ### Browser automation against this site (QA-agent gotchas, learned 2026-07)
 

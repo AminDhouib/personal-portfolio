@@ -46,18 +46,6 @@ behind it. `tower-stacker.tsx` is a thin entry that forwards `?tower-seed=`. Its
 come from `password-game-2/engine/rng` (the one cross-game import; the audio and control
 helpers are copies, as games do not import each other's modules).
 
-`script-knight/engine/` is a port of WarriorJS (MIT, Matias Olivera; bc68e87) as pure TypeScript:
-no React, DOM, storage or clock, and no hidden randomness, so a run is fully determined by its
-level and its action log (`codec.ts`, `"1:"` plus two characters per turn). `run.ts` steps it
-(`beginTurn` / `endTurn`, or `step(action)` for replays, hand play and the server). Its `LICENSE`
-ships beside it and every ported file names the upstream file it came from
-(`__tests__/licence.test.ts` pins both). `__tests__/fixtures/upstream-runs.json` holds 252
-upstream runs (36 bot runs and 216 seeded fuzz runs, bind, detonate and idle included) that
-`upstream-parity.test.ts` replays, comparing result, per-turn events and warrior status, and the final
-map; regenerate with the script named in that test's header. The server will re-simulate daily runs with
-this same engine (planned for T7-5); player code never runs on the server and nothing server-side may import
-`script-knight/sandbox/` (`src/__tests__/no-player-code-on-server.test.ts` is the guard).
-
 `src/env.ts` is the sole `process.env` gateway for everything except five allowlisted files
 (`next.config.ts`, `playwright.config.ts` for its `E2E_*` variables, `src/instrumentation.ts`,
 `src/instrumentation-client.ts`, and `src/components/game/space-shooter.tsx` for `NODE_ENV`-gated
@@ -84,10 +72,11 @@ style suggestions.
   loaded run. (1) A wall-clock budget is never asserted in the unit run: files named
   `*.perf.test.ts` are the `perf` vitest project (`vitest.config.ts`), run alone with one worker
   by `pnpm test:perf` (its own CI step, after coverage), while `pnpm test` and
-  `pnpm test:coverage` run the `unit` project; what such a file also proves without a clock
-  (replay equals the live run, a save loads to the same state) is asserted in an ordinary test
-  (`replay-scale.test.ts`). (2) A test that is CPU-bound by design (a whole game rendered in jsdom
-  and played through a round, a 15 minute re-simulation) takes `CPU_BOUND_TEST_TIMEOUT_MS`
+  `pnpm test:coverage` run the `unit` project; what such a file also proves without a clock is
+  asserted in an ordinary test. No `*.perf.test.ts` exists since Failover's replay budget went
+  with the game (2026-11-29, T-22786), so `test:perf` runs with `--passWithNoTests`; the project
+  stays for the next wall-clock budget. (2) A test that is CPU-bound by design (a whole game
+  rendered in jsdom and played through a round) takes `CPU_BOUND_TEST_TIMEOUT_MS`
   (`src/test/heavy.ts`, 60 s) with `vi.setConfig` in its file; the global 5 s default stays for
   everything else, and the constant's comment says why. (3) Do not look up buttons with
   `screen.getAllByRole("button", { name })[0]` in a helper or a loop on a big page: testing-library
@@ -206,7 +195,7 @@ style suggestions.
 ## Arcade backend
 
 Leaderboard v2 for the arcade games. Orbital Dodge and Hextris are on it (T1b-2), Super Voltorb
-Flip's Daily board (T2e), Tower Stacker's daily tower (T6-3), Typing Speed's daily text (T4-4) and Script Knight's daily floor (T7-5); the legacy `leaderboard_entries`
+Flip's Daily board (T2e), Tower Stacker's daily tower (T6-3), Typing Speed's daily text (T4-4); the legacy `leaderboard_entries`
 table is frozen history behind a read-only `/api/leaderboard`. Code: `src/lib/arcade/`, route
 `src/app/api/arcade/scores/route.ts`.
 
@@ -225,6 +214,13 @@ table is frozen history behind a read-only `/api/leaderboard`. Code: `src/lib/ar
 - **Retention.** Each submit deletes that game's daily boards older than 30 days and weekly boards
   older than 12 weeks, in the same transaction. All-time is never pruned. The comparison is
   `board COLLATE "C"` so it does not depend on the database locale.
+- **Removed games keep their rows.** Script Knight and Failover were removed on 2026-11-29
+  (T-22786). Their `arcade_scores` rows (and the `arcade_players` rows only they used) stay in the
+  database: no migration deletes them, and `db/init.sql` and `ARCADE_SCHEMA_STATEMENTS` never named
+  a game, so no schema changed. The slugs are no longer in `ARCADE_GAME_SLUGS`, so a POST or a GET
+  naming either is a 400 like any unknown game id (`route.test.ts` pins both), nothing reads those
+  rows, and the per-submit retention above no longer runs for them: their daily and weekly boards
+  are no longer pruned. Dropping them is a separate, deliberate data change.
 - **Legacy import (T1b-2).** `importLegacyLeaderboard` (`src/lib/arcade/legacy-import.ts`) runs
   inside `ensureArcadeSchema`'s transaction, once, guarded by a row in `arcade_migrations` (key
   `legacy-leaderboard-import-v1`; renaming the key would re-run the import). It copies the Orbital
@@ -266,18 +262,6 @@ seconds }`. `checkTowerStacker` requires today's UTC day by the server clock (no
   300 WPM ceiling), more characters than the text has, and a score that is not
   `round(chars * 12000 / ms)`. The pure module `typing-speed/engine/daily.ts` is shared by the
   game and the server (node-tested). Ceilings on client numbers, not anti-cheat.
-- **Script Knight's arcade entry is the daily floor, and it is a real check.** Detail
-  `{ day, turns, hand }` (numbers only), score = the engine's own total, and the action log
-  travels as the `proof` (the seam below). The entry sets `requiresProof`; the synchronous
-  `checkScriptKnight` requires today's UTC day by the server clock (no grace across midnight) and
-  `verifyScriptKnight` rebuilds the day's floor with `dailyFloor`, steps the log through the pure
-  engine in chunks of 25 actions (checking `deadline` before each chunk) and rejects, with a
-  stable reason: an unreadable log, an action the floor does not grant, a log longer than the run,
-  a run that does not reach the stairs, a score that does not match the replay, or turns that do
-  not match. Every typed engine failure is a reject; a genuine bug throws and the route fails
-  closed (422 `could not verify the run`, reported once). Measured cost: about 6 ms warm for a
-  full 200-turn log and about 22 ms for the first call of a UTC day, which also builds the floor.
-  `hand` is client-claimed and display-only (see the register).
 - **Browser identity.** `src/lib/arcade/identity.ts` keeps `{ playerId, token }` in
   `localStorage` under `arcade:player:v1`. A read never creates one (so first-time visitors stay
   cacheable); the first submit does, with an in-memory copy that wins over storage for the page
@@ -315,8 +299,10 @@ seconds }`. `checkTowerStacker` requires today's UTC day by the server clock (no
   derived from the game's own scoring rules, with one accept and one reject pinned per
   inequality. A malformed detail is a 400; an implausible score is a 422 with a stable reason.
   Adding a game to the arcade = a validator + tests + a hook swap.
-- **The proof seam (re-simulated scores).** A game whose score can be re-played on the server
-  (Script Knight's action log, Failover's seed plus action log) submits an optional `proof` string
+- **The proof seam (re-simulated scores).** No game uses it now: Script Knight and Failover, its
+  only users, were removed on 2026-11-29 (T-22786), and every `ARCADE_GAMES` entry is a bare
+  `detailSchema` (pinned in `route.test.ts`). The seam stays for the next game whose score can be
+  re-played on the server, and its generic tests install a fake verifier. A game submits an optional `proof` string
   (at most `ARCADE_PROOF_MAX_CHARS`, 12,000, beside `detail` and inside the unchanged 16 KiB body
   guard; a log, never code). Its `ARCADE_GAMES` entry may set `requiresProof` (a missing proof is
   a 400 `{ error: "proof required" }`, before any check) and `verify`, an async function given
@@ -333,8 +319,6 @@ seconds }`. `checkTowerStacker` requires today's UTC day by the server clock (no
   `src/lib/arcade/verify.ts`). **The proof is never stored**: the schema, the store and `detail`
   are unchanged, and a test pins that no query parameter carries it (no server-side leader logs in
   v1). `useArcadeBoard`'s `submit` passes an optional `proof` through as its own body field.
-  Every Failover verification logs one `failover.verify` line (outcome pass, shadow-accepted or
-  rejected, never throttled, no proof or handle), and the SHADOW rollout is judged on those lines.
 - **Board cap: 1000 rows.** Each submit that wrote a row on a board (the upsert's `improved`)
   trims that board back to its top `BOARD_ROW_CAP` (1000) rows by `(score DESC, achieved_at ASC)`,
   in the same transaction, so a flood of fresh player ids cannot grow `arcade_scores` without
@@ -369,31 +353,20 @@ strip, On this device, then a "More games" grid. Headings are h1 "Games", h2 fea
 - **Featured.** The `featured?: true` flag on `GameMeta` (set on `space-shooter` only; pinned by
   `games-meta.test.ts`) picks the featured game through `partitionGames`, never array position.
   `GAMES` order is the registry order and is unchanged.
-- **Today strip.** `TODAY_SOURCES` names eight tiles: Password Game 2 (its daily board),
-  Orbital Dodge, Hextris, Super Voltorb Flip, Tower Stacker, Typing Speed, Script Knight and
-  Failover (the arcade daily boards). `useHubBoards` starts the eight reads once
+- **Today strip.** `TODAY_SOURCES` names six tiles: Password Game 2 (its daily board),
+  Orbital Dodge, Hextris, Super Voltorb Flip, Tower Stacker and Typing Speed (the arcade daily
+  boards). `useHubBoards` starts the six reads once
   the strip is within 200px of the viewport (immediately if `IntersectionObserver` is missing),
   never polls, and aborts on unmount. `fetchHubBoard` has its own 5 s timeout, never reports, and
   turns every failure into the "Board unavailable right now" tile.
-- **On this device.** `hub-stats.ts` reads exactly nine keys (`space-shooter-hs`,
-  `orbital-dodge-profile`, `hextris_highscores`, `svf:progress`, `typing-high-score`, `tower:stats`,
-  `knight:progress`, `knight:stats`, `failover:stats`) through guarded parsers, and never writes.
+- **On this device.** `hub-stats.ts` reads exactly six keys (`space-shooter-hs`,
+  `orbital-dodge-profile`, `hextris_highscores`, `svf:progress`, `typing-high-score`, `tower:stats`)
+  through guarded parsers, and never writes.
   `hub-stats.test.ts` pins the key list and the setItem absence.
-- **The Script Knight chip is floors cleared, not a best.** It reads `knight:progress` for the
-  number of floors with a recorded clear across both towers (out of 18) and `knight:stats` for the
-  best daily score. `parseKnightFloors` and `parseKnightBestDaily` mirror the game's schemas
-  without importing `progress.ts` or `stats.ts` (those pull zod and a storage writer into a client
-  island); `hub-stats.test.ts` pins them against the game's own `parseProgress` and `parseStats`,
-  case by case. A foreign stored version reads as nothing.
-- **The Failover chip is the best survival score, with the longest survival under it** ("Survived
-  5:42"), from `failover:stats`. `parseFailoverBest` mirrors the game's `parseStats` (a record the
-  game would reject is ignored whole) without importing `failover/stats.ts`, which writes;
-  `hub-stats.test.ts` pins it against the game's own parser, case by case. The record's
-  `lastDailyDay` is validated but never shown: neither the Today tile (a public board read) nor
-  the chip needs it, so the stored shape is unchanged by the launch.
 - **No chip is stranded on a row.** The chips sit two across on a phone and three across from
-  `sm`. A last chip alone on its row spans the row: `last-child:nth-child(odd)` below `sm`,
-  `nth-child(3n+1):last-child` from `sm`, each scoped to its own width so the two never compete
+  `sm`. A last chip that does not fill its row spans the rest of it: `last-child:nth-child(odd)`
+  below `sm`, `nth-child(3n+1):last-child` (alone) and `nth-child(3n+2):last-child` (beside one)
+  from `sm`, each scoped to its own width so they never compete
   (`device-stats.test.tsx` pins the classes, and `e2e/games-hub.spec.ts` measures the rows at four
   widths).
 - **Stable height.** Each island renders the same height before data, while loading, empty,
@@ -485,182 +458,6 @@ passage; the corpus test pins the counts and lengths.
   full text.
 - **The graph's last point is the headline.** `wpmSeries` overrides the final point's net WPM with
   `runMetrics.netWpm`, so the chart ends on the same number the card shows.
-
-## Script Knight
-
-The game page is `src/components/game/script-knight.tsx` (the entry, `ScriptKnightGame`) over
-`script-knight/`: `engine/` and `sandbox/` are described under Boundaries; `stage.tsx` is the page
-(floor and tower pickers, run, replay, result card, epic mode); `run-floor.ts` runs one floor
-through the sandbox; `playback.ts` and `use-playback.ts` turn a run into frames and drive the clock;
-`view-model.ts` and `floor-view.tsx` draw a frame; `progress.ts` and `code-store.ts` own the two
-storage keys. The stage takes named slots (`editor`, `boardPanel`, `handPad`) so the CodeMirror
-editor, the daily board and the hand pad are added without rewriting it.
-
-- **Run is two engines.** The sandbox worker runs the player's code and sends one action token per
-  turn; the page decodes each token and steps its own main-thread copy of the engine with it. What
-  is replayed, scored and saved is that re-simulation, never anything the worker reports about
-  health or score. A token the log cannot hold, or one the engine refuses, throws inside the
-  `onTurn` callback and the run client ends the run as a crash.
-- **Snapshots do not carry health, facing, bound or ticking state.** The engine's `FloorSpace`
-  has only the wall, the stairs and a unit's id, name and max health. `view-model.ts` derives the
-  rest from the level config plus the event stream (`takeDamage` and `heal` carry
-  `remainingHp`, `pivot` a direction, `bind` a target, `tick` the bomb timer), so a frame is
-  never read straight off a snapshot. Positions do come from the snapshot.
-- **Storage.** `knight:progress` holds, per tower, the highest floor reached, the best score,
-  grade and turns per floor, and the best epic run; `knight:code` holds one Player per tower (see
-  the register); `knight:sound` is the mute flag. Writes go through `safeLocalSet`, reads through
-  `safeJsonParse` and zod with per-field fallbacks, and a store written by a newer build is read
-  but never overwritten (`stored-version.ts`). Code is capped at 20,000 characters and saved 500 ms
-  after the last keystroke.
-- **Towers.** The Narrow Path is always open; Powder Keep opens once floor 9 of the Narrow Path has
-  a best. Epic mode is offered once a tower's floor 9 is cleared, and runs the same code through
-  all nine floors with every ability.
-- **Runs are tokens.** A Run press makes a token (tower, floor, epic mode, cancelled flag). Stop,
-  navigation and unmount flip it, an epic run checks it before each floor, and a result for a token
-  that is no longer the live one is dropped. The guard against a second Run is a ref, not state.
-- **Phone targets.** Every control the game owns carries `TOUCH` (`surface.ts`), so it is 44 px
-  square on a coarse pointer, and `touch-targets.test.tsx` pins it. The site header and footer are
-  not the game's.
-- **Today's floor.** `daily.ts` generates one Narrow Path style corridor per UTC day, seeded by
-  `fnv1a("knight-daily-v1-<day>")` and the attempt, with the epic ability set (the full set the
-  warrior has at the end of the tower). The reference bot must clear it, with at least two enemies
-  and a par of 8 turns or more; after 64 attempts the fallback is a Narrow Path floor in epic
-  configuration chosen by the day number (none of the 365 days tested from 2026-10-01 fell back).
-  The bot's score is the par and the grade's ace score. `DAILY_RECIPE` is a version: change the
-  generator and bump it, and the pinned 2026-10-15 layout in `daily.test.ts` shows the diff. The
-  floor is memoized for one day. The worker builds it from a `{ kind: "daily", day }` ref with the
-  same function the server uses, so the page, the worker and the verifier agree. The day is fixed
-  when the player opens the tab: a run that finishes after 00:00 UTC is still replayed but cannot
-  be posted. The daily code lives in `knight:code.daily` and starts from the tower's code each
-  day; a cleared daily updates `knight:stats` (best, runs, streak) and nothing in the tower
-  progress.
-- **Replay links, the ghost, Watch the bot and share (T7-6).** A replay link is a URL fragment,
-  `#replay=1.d.<yyyymmdd>.<log>` or `#replay=1.t.<np|pk>.<level>.<0|1>.<log>`, so it is never sent
-  to a server and needs no route; the log is the action-log codec's own body (`replay-link.ts`
-  parses strictly under 600 characters and returns null for anything else). The entry reads the
-  fragment (and `hashchange`) and mounts `ReplayViewer` above the stage, which replays the log with
-  the pure engine on the main thread (`played.ts`), no worker. A link that does not parse, does not
-  play on its floor or leaves actions over reads "This replay link is damaged". "Play this floor"
-  remounts the stage on that floor through the `start` prop, clamped by `start-at.ts` to what the
-  player has reached (the notice says so); a link to a daily of another day still plays but "Play
-  today's floor" opens today's. The ghost is `knight:stats.ghost` (`{day, log, score}`, your best
-  daily clear of that day, replaced by a strictly higher score or a new day): the stage reads it
-  when a run starts and the floor view draws it as a translucent knight matched by turn. It is
-  drawn only; no run, score or proof sees it. Watch the bot replays the reference bot on the floor
-  in view, local and unranked: it writes no progress or stats, shows no result card or board, and
-  posts nothing. Share builds "Script Knight, 2026-10-15: 112 points in 23 turns (par 98)" plus the
-  link and uses `navigator.share`, then the clipboard (`share.ts`, after Tower Stacker's).
-- **The editor is a textarea first and CodeMirror 6 on a desktop pointer.** `editor-host.tsx` (the
-  stage's default `editor`) always paints the textarea, then on `(pointer: fine)` loads
-  `code-editor.tsx` with a dynamic `import()` after mount and swaps it in with the same text,
-  caret and focus. A coarse pointer never fetches the chunk, and a failed load keeps the textarea
-  (reported once). The set is minimal on purpose (view, state, commands, language,
-  lang-javascript, and `@lezer/highlight` for the colours; not the `codemirror` meta package):
-  about 136 KB gzipped by the planner's measurement (a minified rolldown bundle of the same
-  imports measured about 125 KB; no local Next build was run).
-  `editor-lazy.test.ts` pins that only `code-editor.tsx` and `syntax-check.ts` import the
-  libraries and that nothing reaches the chunk except that one `import()`; CI's build is the
-  final proof. A syntax error is found by walking the lezer tree for error nodes, marked with a
-  gutter marker and a wavy underline, and its line is remembered by the stage: the sandbox's own
-  syntax message has no line in V8, so a Run adds the editor's line and the player reads
-  "Line 4: Unexpected token '}'" through the usual message path. The lezer line can differ from
-  the engine's by recovery, which is why the message text still comes from the sandbox.
-- **Play by hand and the phone sheet.** One engine, two ways to play, chosen with the Play style
-  switch and stored as `knight:mode` (`{"v":1,"mode":"hand"|"code"}`; nothing is stored until the
-  player picks, a coarse pointer defaults to hand and a desktop pointer to code, malformed storage
-  reads as the default). `use-hand-run.ts` keeps only the list of actions and derives the run by
-  replaying it on the main thread (no player code, so no worker); undo is the replay of the log
-  minus its last action, and its log, frames and result equal a code run's with the same moves,
-  so a hand run posts the same proof and the server verifier accepts it unchanged. A finished
-  hand run is recorded once (tower progress or the daily stats) and posts `hand: 1`. The pad
-  (`hand-pad.tsx`) has a chip per granted action and four arrows laid out as they point on screen
-  but meaning forward, right, backward or left for the way the knight faces; keys (WASD or the
-  arrows, letters or 1 to 8, Z) are taken with `preventDefault` only while a hand run is live.
-  Epic runs are code only. On a coarse pointer "Play this floor" turns the stage itself into the
-  fixed full-height sheet (`play-sheet.tsx`: `fixed inset-x-0 z-80`, as tall as the visual
-  viewport above the keyboard, page scroll locked, Exit on top); in code mode the Run bar sticks
-  to the sheet's bottom and the floor column folds away while the keyboard is up, so Run is never
-  below the fold while typing.
-- **An idle run ends in about a second.** A program that does nothing idles to the 200-turn limit
-  and the replay used to show each of those turns for 300 ms. After the third quiet turn in a row
-  (nothing changed on the floor, in health or in score) `frameDelayMs` shows each further frame
-  for 4 ms. Only playback timing changed: the engine, the scores and the log are as before, and
-  the instant speed is unaffected.
-- **Launched (T7-8).** The `GAMES` row no longer carries `hidden`, so the game is indexable, in the
-  sitemap, llms.txt, the hub grid, a Today tile and a device chip. CI's `seo.spec.ts` gates its page
-  (About copy, VideoGame/FAQPage/breadcrumb JSON-LD, its own OG image). The About copy and credits
-  describe only what the code does today. `featured` stays on Orbital Dodge.
-
-## Failover
-
-The game page is `src/components/game/failover.tsx` (the entry) over `failover/`: `sim/` is the
-simulation, `scene/` the three.js view, `controller.ts` the one object that owns the sim, the loop
-and the scene, `ui/` the React HUD, `persist/` the save slot and the shared-build codec, `daily/`
-the Daily Incident, `input/` the pointer state machine, `audio/` the synthesized sound and
-`strings.ts` every word. It is a TypeScript port of Server Survival (MIT, Kostyantyn Pshenychnyy;
-revision in `NOTICE`, licence in `failover/LICENSE-server-survival.txt`); the graphics, the sound and
-the words are new, and the page credits the original, linked, with its licence.
-
-- **Boundaries.** `sim/` is pure: no React, DOM, three.js, storage, clock or `Math.random`
-  (`sim/__tests__/purity.test.ts` bans each, plus every non-exact `Math` member, `Intl`, locale
-  string methods, `toString` with a radix, `**` and `globalThis`). It runs in a browser tab and in
-  the route process, so nothing in it may differ between engines. The scene reads the sim only
-  through `snapshot()` and the event queue (type-only imports of `sim/snapshot` and `sim/types`,
-  plus `CONFIG`); it never calls a sim function that changes state, and React never touches the
-  scene graph. The game's chunk (sim, scene, controller, three.js) loads on Play through two
-  `dynamic(..., { ssr: false })` calls; `__tests__/import-graph.test.ts` walks the static import
-  graph from the registry, the hub, the home page and the game section and fails if it reaches
-  `failover/scene`, `failover/sim` or `three`, and `scripts/check-bundle-budget.mjs` holds the
-  chunk to its gzip budget in CI. Where WebGL is missing, `WebGLOnly` shows a notice and three is
-  never fetched (`e2e/webgl-fallback.spec.ts`).
-- **The seams that make a run replayable.** Seed: `sim/rng.ts` holds three independent mulberry32
-  streams (`traffic`, `events`, `rolls`) seeded from one run seed string, so the day's traffic and
-  event schedule do not depend on what the player built, and every roll the upstream game made with
-  the global random source maps to exactly one stream. Clock: the sim has none. `step()` advances
-  exactly `TICK = 0.05` s, and `loop.ts` turns frame time into whole ticks (at most five a frame;
-  a backlog after a stall is dropped, not replayed). Math: `sim/dmath.ts` builds `exp`, `log` and
-  `pow` from `+ - * /` and `sqrt` only, because ECMAScript fixes those to exact IEEE results while
-  `Math.exp`, `Math.log` and `Math.pow` may differ by an ulp between V8, SpiderMonkey and
-  JavaScriptCore. State: one module-level object (`sim/state.ts`, `S`) with `resetSim`, so there is
-  one live simulation per JS realm; ids are counters, so a log refers to the same ids on both sides.
-- **The action log is the proof.** `sim/action-log.ts` and `sim/proof.ts` define the log (ops for
-  place, link, unlink, demolish, upgrade, auto-scaling, repair, auto-repair and retire) and its
-  compact text form; `sim/replay.ts` plays a log back through the same `dispatch` and `step`.
-  Every attempted action is logged and the sim applies or refuses it identically on both sides. At
-  most 700 actions and 12,000 characters, so the body stays inside the route's 16 KiB guard; a
-  longer run plays normally and shows "Too many actions to rank". Save slots and shared builds
-  reuse the same log.
-- **The Daily Incident and its board.** `daily/daily.ts` derives everything from the UTC day:
-  the seed is `DAILY_SEED_PREFIX` plus the day key, and one of six profiles (`profiles.ts`) is chosen
-  from it. The table and the prefix are pinned together in `daily.test.ts`; changing either retires
-  every score ranked under the old recipe, so it bumps the prefix. A run ends on zero reputation,
-  $1,000 of debt, the 900 s cap or Retire. Score is `floor(seconds) * 10` plus the sim's own total.
-  The entry is `failover` in `ARCADE_GAMES`: detail `{ day, seconds, ticks, actions }` (strict), the
-  action log as the `proof` (the proof seam under Arcade backend), `requiresProof` set.
-- **The verifier, and SHADOW (which is true).** `src/lib/arcade/failover-verify.ts` rebuilds the
-  day's run from the claimed day, replays the log in chunks of 500 ticks with a turn for the event
-  loop between chunks, behind a one-at-a-time mutex with a queue of two (a third caller is told
-  busy, a 503), and a time budget that answers busy rather than pass. It accepts a run that ends on
-  the claimed tick with exactly the claimed score. `SHADOW = true` is a rollout switch: a replay
-  that lands near the claim but not on it (`DRIFT_MAX_TICKS`, `DRIFT_MIN_SCORE`,
-  `DRIFT_SCORE_FRACTION`) is reported to Sentry under `SHADOW_SCOPE` and the score is still taken,
-  so a cross-engine drift between a player's browser and Node cannot reject an honest run while
-  the release is young. A malformed claim or proof, a mismatch beyond the bounds, and a replay that
-  runs out of time are refused either way. Every verification also logs one `failover.verify`
-  line (Arcade backend above; RUNBOOK says how to count them). **It stays true at launch**, by the
-  owner's ruling. The coordinator, not the owner, sets it to false, one line, once 3 days and at
-  least 20 real daily runs show zero failures on legitimate runs, judged on the `failover.verify`
-  lines. The player's actions are data; no code of theirs reaches the server.
-- **Local storage.** `failover:stats` (best seconds, best score, runs, the last daily day, v 1),
-  `failover:handle` (the name last typed on the board), `failover:save:v1` (one save slot),
-  `failover:gfx`, `failover:audio` and `failover:coach` (preferences). Each is versioned or
-  checked by hand with no zod in the game's chunk, and an older build never overwrites a newer
-  build's record. The hub reads only `failover:stats`, and never writes.
-- **Launched (T8-6).** The `GAMES` row no longer carries `hidden`, so the page is indexable, in the
-  sitemap, llms.txt, the hub grid, a Today tile and a device chip. CI's `seo.spec.ts` gates the page
-  (About copy, VideoGame/FAQPage/breadcrumb JSON-LD, its own OG image). The About copy says what
-  the code does today: survival, the Daily Incident with a leaderboard, Sandbox Mode, saves and
-  shared builds, and no campaign. `featured` stays on Orbital Dodge.
 
 ## Intentional-design register
 
@@ -810,7 +607,7 @@ current tree on 2026-07-07.
   (`SHOOTER_CAPTION`) the game renders under it, so the swap moves nothing. The gate sits inside
   `WebGLOnly`, so a browser without WebGL still gets the notice at once. Do not move the game back
   to mount-at-load, and give any new heavy embed below the fold the same treatment.
-- **The `/games` grid shows the 8 public games.** None is currently `hidden`; the flag in
+- **The `/games` grid shows the 6 public games.** None is currently `hidden`; the flag in
   `games-meta.ts` is the way to take a game out of rotation without deleting code (the
   route still works if visited directly, but its page is `noindex` and it is left out of the
   sitemap and every "other games" list). Tower Stacker was hidden until its first-party rebuild. `password-game` (The Password Game 2) is `external: true`: its card is live in
@@ -1047,13 +844,6 @@ perfects, streak)` gives the lowest and highest total any run with those counts 
   again" works at once. `content/__tests__/hextris-copy.test.ts` pins the About copy's "1.2
   seconds" to the constant. Do not shorten the lockout to "fix" a key press that seems to do
   nothing.
-- **Script Knight's game surface is a fixed dark panel in both site themes, deliberately.** The
-  floor, the event log, the result card and the editor use `GAME_SURFACE` (`script-knight/surface.ts`),
-  which sets a dark background and redefines `--foreground`, `--muted` and `--border` inside it, as
-  the other games keep a dark playfield. `surface.test.tsx` pins 4.5:1 for its text and 3:1 for its
-  glyphs. Copy outside the panel (briefing, abilities, controls) uses the themed tokens and
-  `text-accent-green`, which turns dark green in the light theme. Do not put `#4ade80` text outside
-  the panel.
 - **Super Voltorb Flip and PG2 render light-styled in both site themes, deliberately.** Their
   chrome is period/genre styling, not the site palette — do not wire them to the theme toggle.
 - **The shared leaderboard row is reused loosely across games, by design.** Hextris stores
@@ -1644,153 +1434,11 @@ time_ms)` for `?seed=` and the daily board, `(time_ms, id)` for the unfiltered t
   it, and carries its day forward, so only a UTC day with no board played lapses it (shown as 0 from
   then on, the best is kept). Display-only and local like the rest of the statistics.
 
-- **Unknown directions throw in Script Knight.** Upstream WarriorJS lets any string that is not a
-  relative direction fall through to `left` (`relativeDirections.ts`), and abilities never
-  validated it, so `walk('north')` quietly walked left. The port calls `verifyRelativeDirection`
-  in every direction-taking ability and sense, and the turn facade checks the direction at the
-  call, so `'north' is not a direction: use forward, right, backward or left.` is a player error
-  and the action-log alphabet stays closed (four directions and "none"). `deviations.test.ts` pins
-  it. Do not restore the fall-through.
-- **The Script Knight turn object is a frozen facade.** Upstream hands player code the unit's own
-  turn state, whose `action` field is writable, so `warrior.action = ['detonate', []]` set an
-  action without going through the method. The port hands out a frozen object with ability methods
-  only (`engine/facade.ts`); an action method records into the turn once (a second one throws the
-  upstream text), a bad direction fails the call without spending the turn's action, `rest` drops
-  any argument, and the facade is revoked at `endTurn` so a kept reference throws
-  `That turn is over`. The sandbox in T7-2 wraps the same facade with its per-turn caps.
-- **Script Knight events carry unit ids.** Upstream identifies a unit by name only, so two Sludges
-  are indistinguishable between events. Each `FloorSpace.unit` and `TurnEvent.actor` gains an `id`
-  (the unit's index in `floor.units`; the warrior is 0). The parity test strips the ids before
-  comparing against upstream's final maps.
-- **Each Script Knight run owns its own Logger.** Upstream keeps one module-level singleton, so two
-  runs stepped alternately would mix their logs and a second run would inherit the first's turns.
-  The port holds the `Logger` in the `Level` and `Floor`, and `deviations.test.ts` steps two runs
-  alternately to pin it.
 - **`think` formats with a guarded `JSON.stringify`, not `util.format`.** The engine must stay free
   of `node:util` (it runs in the browser and in the sandbox). Strings print as they are, primitives
   by `String`, an `Error` by its message, anything else as JSON, with a placeholder for a cyclic or
   throwing value, joined by spaces and cut at 200 characters. Upstream's `%o` placeholder test was
   changed on purpose: `%o` is now printed literally.
-- **A Script Knight run that uses all 200 turns ends as `out-of-turns`.** Upstream fails it
-  silently, so a caller could not tell running out of time from dying. `RunStatus` has the extra
-  member; scoring treats it as not passed, exactly as upstream does.
-- **Detonating a ticking captive does not crash Script Knight.** Upstream throws `Captive has no
-position` there: `Detonate` damages the captive (which removes it), then its chained `Ticking`
-  asks the removed unit for its neighbours. On Powder Keep levels 6 and 7 epic that corrupted the
-  run. The port reads the floor from the unit's floor link when it has no position, reads every
-  bombed space before the first bomb falls (the chained blast can remove the warrior itself), and
-  skips units with no health left. Everything else is upstream's outcome: the explosion still kills
-  everyone alive, once. `detonate-ticking-captive.test.ts` pins it with the real classes.
-  Beyond that one case, `step` and `endTurn` are atomic: any other exception inside the engine ends
-  the run as `engine-error` (a typed `StepResult` failure), and the half-played turn is not
-  counted or returned.
-
-- **Player code runs only in a per-run Web Worker.** Script Knight evaluates the visitor's own
-  JavaScript with `new Function` (`sandbox/compile.ts`, the one place, with a plain comment
-  saying why; `no-new-func` is not enabled), and only inside a fresh Web Worker that the page
-  terminates after the run. Never on the main thread, never on the server (the guard test
-  fails the build if `src/app/`, `src/lib/`, `src/hooks/` or `engine/` imports `sandbox/`). The
-  threat model is the visitor's own code in the visitor's own browser: the worker protects the
-  page from its mistakes (loops, crashes, stray globals) and keeps pasted code away from the page
-  and its storage. It is **not a network boundary**: `lockDown` withholds the usual network APIs so
-  nothing reaches out by accident, but a dynamic `import()` of a remote module still works and
-  nothing here stops it. Score integrity does not depend on it, because the page re-simulates
-  the run from the action tokens the worker posts and the server does the same. `lockDown` runs
-  before any player code and removes `fetch`, `XMLHttpRequest`, `WebSocket`, `WebSocketStream`,
-  `EventSource`, `WebTransport`, `RTCPeerConnection`, the raw socket constructors, `importScripts`, `indexedDB`, `caches`, `BroadcastChannel`, `Worker`,
-  `SharedWorker`, `postMessage`, `onmessage`, the listener APIs, `close`, the timers,
-  `queueMicrotask`, `requestAnimationFrame`, `navigator`, `location`, `performance`, `crypto`,
-  `reportError` and `dispatchEvent` (the last two would let player code raise a crash report
-  with its own text) from the scope and its whole prototype chain (`REMOVED_GLOBALS` is pinned by a test); the
-  worker captured its own `postMessage` first, so the player cannot post or forge a message. A name
-  that cannot be removed stops the run as a crash instead of running the code. **Nothing is
-  frozen**, on purpose: a player can pollute prototypes inside its own worker, which can only
-  change what its own senses return, and freezing intrinsics would break ordinary code through the
-  override mistake for no integrity gain. The page enforces its deadlines from outside
-  (`run-client.ts`), since synchronous code cannot be interrupted from inside. The worker posts
-  `booted` once its bundle has loaded, so a slow download or parse on a phone is never held
-  against the player: boot has its own 10 s limit (a breach is "The sandbox could not start."),
-  and the clock for the player's code starts at `booted`: 1,000 ms to `ready`, 250 ms between
-  messages, 5,000 ms overall, then `worker.terminate()`. The facade caps
-  1,000 ability calls and 10 think lines per turn. Anything the worker posts that does not fit
-  `parseFromWorker`, or arrives out of turn order, ends the run as a crash. There is **no
-  main-thread fallback**: without Workers the player is told so and can still play by hand. The
-  remote `import()` is accepted because the code is the visitor's own and the worker holds no
-  secrets. An `async playTurn` (or any returned promise) is refused with a player error, since its
-  action would land after the turn. **Untested engines:** the line-number offset and a clean
-  `lockDown` (no stuck names) are verified only in Chromium (Chrome and Edge); Firefox and WebKit
-  are untested. If a CSP is ever added, the worker needs `'unsafe-eval'` for `new Function`.
-
-- **Script Knight's tower code is one evolving Player per tower.** Moving between floors keeps the
-  tower's single saved program instead of giving each floor its own: the code is the player's
-  solution so far, and later floors extend it, as in upstream's one Player file per profile. Reset
-  to starter replaces it for the current tower only. The daily floor's code is a separate slot
-  (`daily`).
-- **Script Knight's replay animation ignores `prefers-reduced-motion`.** The floor renderer slides
-  units and pulses a ticking bomb unconditionally. This follows "Reduced-motion is inverted between
-  chrome and games" above: the replay is the game, and a frozen floor would be unplayable. The
-  playback speed select (including instant) and the pause control are the way out of the motion.
-- **A Script Knight run that stops early is still replayed.** A timeout, a thrown error or a
-  crash keeps the turns that arrived before it, replays them, and then shows the reason, so a
-  player sees how far the code got. Only a run that never produced a turn (no Worker, a syntax
-  error) has nothing to replay. The no-Worker message points the player to Play by hand,
-  which needs no Worker.
-
-- **Script Knight's "by hand" tag is client-claimed and display-only.** `detail.hand` (0 or 1)
-  is the only part of a daily submission the server cannot check: the same log is legal whether
-  code or a person produced it, and code can hard-code a move list for a visible floor, so the
-  two are not separable. The board shows a "by hand" badge on `hand: 1` rows and ranks them with
-  everyone else; nothing gates on the tag. The stage sets it to 1 for a daily cleared in hand mode.
-
-- **A Script Knight replay link proves nothing.** It carries a log anyone can write, the viewer
-  plays it for fun, and nothing about a link is ranked, stored or posted; the daily board still
-  takes only a verified submission from a real run. The ghost's `score` is stored beside its log
-  only so a later clear can be compared with it without replaying; it is never shown or sent.
-
-- **Failover ticks at 20 Hz, not upstream's frame time.** Upstream steps by the frame's delta
-  (about 0.1 s at its own cap). The port steps a fixed `TICK = 0.05` s, so a run is a count of
-  ticks and a log can be replayed bit for bit anywhere. The finer step was re-proved winnable
-  (`sim/__tests__/campaign-reference.test.ts` and `beatability.test.ts` play upstream's own
-  reference builds at 0.05 s). Every
-  duration the sim holds is in seconds of game time and rounds to whole ticks.
-
-- **Failover's replay takes turns, and a busy answer is not a rejection.** The sim is one
-  module-level state, so the verifier runs one replay at a time and lets two wait; the next caller
-  gets a 503 and the client says the board is busy. It is not run in a worker: bundling a worker
-  under this Next is avoidable risk, and a full replay costs well under a second.
-
-- **Failover's replay gates sit in front of the replay and decide nothing the replay would decide
-  differently.** `src/lib/arcade/failover-gates.ts`: (1) `structuralReason` refuses, before the
-  queue, a log the replay's planner would refuse (an entry that does not decode, one later than the
-  claimed end), and a claim of more than `NO_ENTRY_LINK_MAX_TICKS` (4,040) whose log never links
-  the Internet to a placed service (such a board loses its 100 reputation to unrouted requests in at
-  most 4,000 ticks; measured 437 to 589 on the six profiles). The reasons are the replay's own. It
-  does not bound the score from above (the sim has no arrival ceiling) or the log length against
-  the ticks (many actions can share a tick). (2) A refused claim's replay result is kept (256, LRU,
-  keyed by a digest of day, claimed ticks and proof) and the same claim is judged afresh against it
-  without a second replay; a passing replay is not kept. (3) A replay may start for a client at most
-  6 times a minute and for the process 30, through `checkRateLimit`, before the queue; over either is
-  a 429 with `Retry-After`, never a pass. The first two do not spend the cap; busy is still a 503. A
-  bound added here must come from the sim or the codec, and be pinned against a real recorded run in
-  `failover-gates.test.ts`. SHADOW is untouched: no gate changes a verdict the replay, or SHADOW's
-  drift allowance, would have given.
-
-- **Failover's daily has no grace across midnight.** The synchronous check requires today's UTC day
-  by the server clock (the Voltorb rule), so a run that started before 00:00 UTC and ended after is
-  not postable. The HUD's day-turnover check says so ("Today's incident closed at 00:00 UTC") and
-  offers the new day, rather than the server accepting yesterday's recipe.
-
-- **Failover's scene never writes to the sim.** It draws a snapshot and drains the event queue;
-  clicks become `dispatch` calls through the controller. That is why a sim step has no mesh to
-  update and why the whole sim runs headless on the server. A new scene feature that needs a
-  sim value adds it to `snapshot()`, not an import of sim internals.
-
-- **Failover ships with `SHADOW = true`.** The first release accepts a replay that drifts a little
-  from the claim and reports it to Sentry, so the verifier cannot reject an honest run over an
-  engine difference nobody has measured in the wild. The coordinator turns it off on the owner's
-  criterion (3 days, at least 20 real daily runs, zero failures on legitimate runs, judged on the
-  `failover.verify` lines); see the Failover section.
-
 - **Browser PostHog talks to a meaningless same-origin path, `/_p/4qe`.** `src/lib/posthog-proxy.ts`
   holds the one constant (`POSTHOG_PROXY_PATH`) and everything derives from it: the SDK's
   `api_host`, the `rewrites()` and `headers()` in `next.config.ts`, the proxy's matching. Ad blockers match
@@ -1879,10 +1527,24 @@ position` there: `Detonate` damages the captive (which removes it), then its cha
   `_next/image`, the exact path `/monitoring`, `/api/...` paths without a trailing slash,
   `favicon.ico` and static files by extension (the
   matcher in `src/proxy.ts`), a
-  few string checks and no I/O; the site has no other proxy logic, so this is its only per-request
-  overhead. If the proxy file is ever removed, remove `skipTrailingSlashRedirect` with it or pages
+  few string checks and no I/O; apart from the removed-game redirect below (one regular
+  expression), the site has no other proxy logic, so this is its only per-request overhead. If the proxy file is ever removed, remove `skipTrailingSlashRedirect` with it or pages
   duplicate. The proxy is `src/proxy.ts` (Next 16's rename of `middleware.ts`; Node runtime), and
   it reads the internal origin through `@/env`, not `process.env`.
+- **Removed games redirect in `src/proxy.ts`, not in `next.config.ts`.** Failover and Script Knight
+  (removed 2026-11-29, T-22786) were indexed pages, so `/games/failover`, `/games/script-knight`
+  and anything under them (the per-game OG image) answer one permanent 308 to `/games`, with or
+  without a trailing slash, query dropped (`removedGameRedirectTarget` in
+  `src/lib/removed-routes.ts`; `src/__tests__/proxy.test.ts` and `e2e/games-hub.spec.ts` pin it).
+  The proxy already owns the site's redirects and their tests, and `next.config.ts` has no
+  `redirects()`; adding the second mechanism for two paths would split them. The check runs before
+  the slashless rule so a slash form is one hop, not two. The matcher also names both trees
+  (`/games/failover/:path*`, `/games/script-knight/:path*`) because its catch-all skips paths that
+  end in a file extension, which would leave the old `opengraph-image.png` a 404; no other path is
+  affected (pinned in `proxy.test.ts`). `src/__tests__/three-import-graph.test.ts` keeps the generic
+  guard that no first-load root statically imports `three`, born as Failover's lazy-boundary test. A third removed game is one more
+  alternative in that regular expression. Do not turn the redirect into a 404 or 410: inbound links
+  and the search index still point at these URLs.
 - **`/monitoring` bypasses `src/proxy.ts` on purpose.** Next buffers a request body in the proxy
   layer (`proxyClientMaxBodySize`, 10 MB) before the route handler runs, so with the proxy in
   front the Sentry tunnel's body deadlines could only fire after the upload had finished
@@ -1924,7 +1586,7 @@ position` there: `Detonate` damages the captive (which removes it), then its cha
   `captureException`, so no Sentry or PostHog event): that line means the edge was bypassed. The
   bucket map is bounded: at most 10,000 keys, expired buckets pruned at most once a second, then
   least-recently-used buckets evicted (eviction forgives that key's spent budget, the price of a
-  bounded map). A process-wide bucket (`global: true`, today only the failover replay cap) is the
+  bounded map). A process-wide bucket (`global: true`, no caller today) is the
   exception: it lives in a separate map that eviction never touches, so churning 10,000+ client keys
   cannot hand back a spent shared budget (T-6262); that map has no cap, so only fixed keys chosen by
   the code may set the flag. Local and e2e runs have no `CF-Connecting-IP`, so a test that needs its own bucket

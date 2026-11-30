@@ -6,12 +6,12 @@ import { SOLVER_PATH } from "@/app/games/super-voltorb-flip/solver/solver-conten
 import { PG2_HINTS_PATH } from "@/app/games/password-game/hints/hints-content";
 import sitemap from "../sitemap";
 
-// No game is hidden today, so the hidden path gets a registry with Failover hidden.
-function mockFailoverHidden() {
+// No game is hidden today, so the hidden path gets a registry with Typing Speed hidden.
+function mockTypingSpeedHidden() {
   vi.resetModules();
   vi.doMock("@/app/games/games-meta", async (importOriginal) => {
     const actual = await importOriginal<typeof import("@/app/games/games-meta")>();
-    const GAMES = actual.GAMES.map((g) => (g.slug === "failover" ? { ...g, hidden: true } : g));
+    const GAMES = actual.GAMES.map((g) => (g.slug === "typing-speed" ? { ...g, hidden: true } : g));
     return {
       ...actual,
       GAMES,
@@ -77,10 +77,10 @@ describe("sitemap with a hidden game", () => {
   });
 
   it("leaves the hidden game out and keeps the rest", async () => {
-    mockFailoverHidden();
+    mockTypingSpeedHidden();
     const { default: hiddenSitemap } = await import("../sitemap");
     const hiddenUrls = hiddenSitemap().map((e) => e.url);
-    expect(hiddenUrls).not.toContain("https://amindhou.com/games/failover");
+    expect(hiddenUrls).not.toContain("https://amindhou.com/games/typing-speed");
     expect(hiddenUrls).toContain("https://amindhou.com/games/hextris");
   });
 });

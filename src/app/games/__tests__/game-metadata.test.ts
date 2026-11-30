@@ -90,11 +90,13 @@ describe("game page metadata with a hidden game", () => {
   });
 
   it("makes the hidden game noindex and leaves the others indexable", async () => {
-    // No game is hidden today, so the registry gets Failover hidden.
+    // No game is hidden today, so the registry gets Typing Speed hidden.
     vi.resetModules();
     vi.doMock("@/app/games/games-meta", async (importOriginal) => {
       const actual = await importOriginal<typeof import("@/app/games/games-meta")>();
-      const games = actual.GAMES.map((g) => (g.slug === "failover" ? { ...g, hidden: true } : g));
+      const games = actual.GAMES.map((g) =>
+        g.slug === "typing-speed" ? { ...g, hidden: true } : g,
+      );
       return {
         ...actual,
         GAMES: games,
@@ -104,7 +106,7 @@ describe("game page metadata with a hidden game", () => {
     const page = await import("../[slug]/page");
     const meta = async (slug: string) =>
       (await page.generateMetadata({ params: Promise.resolve({ slug }) })) as Meta;
-    expect((await meta("failover")).robots).toEqual({ index: false, follow: true });
+    expect((await meta("typing-speed")).robots).toEqual({ index: false, follow: true });
     expect((await meta("hextris")).robots).toBeUndefined();
   });
 });

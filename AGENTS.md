@@ -33,7 +33,7 @@ pnpm dev              # docker compose up --build — brings up Postgres (the db
 pnpm start             # docker compose up -d — the same stack, detached
 pnpm test              # vitest run, once (the `unit` project)
 pnpm test:coverage     # vitest run --coverage (ratcheted floors — see DESIGN.md)
-pnpm test:perf         # the wall-clock budgets (*.perf.test.ts), run alone; CI runs it after coverage
+pnpm test:perf         # the wall-clock budgets (*.perf.test.ts), run alone; none exist now, so it passes with no tests
 pnpm test:e2e          # Playwright against a RUNNING production build (E2E_BASE_URL); not
                        # part of the sweep below — CI runs it, RUNBOOK has the local recipe
 pnpm format            # prettier --write
@@ -82,22 +82,10 @@ pnpm format:check && pnpm exec oxlint -c .oxlintrc.json . && pnpm lint && pnpm t
 - Voltorb Flip solver: `src/app/games/super-voltorb-flip/solver/` (static server-rendered page plus
   the client island `solver-client.tsx`) over the pure solver in
   `src/components/game/super-voltorb-flip/solver.ts`. See DESIGN.md's "Voltorb Flip solver".
-- Script Knight engine: `src/components/game/script-knight/engine/`, a pure TS port of WarriorJS
-  (MIT) with an action-log codec, a step API and a reference bot, a Web Worker sandbox for the
-  player's code in `sandbox/`, and the game page (`stage.tsx`) around them. See
-  DESIGN.md's "Script Knight" section and the Script Knight register entries. Its daily floor
-  (`daily.ts`) ranks on the arcade board through a proof-verified entry that replays the action log
-  on the server (DESIGN.md's "Arcade backend"). Hand mode (`use-hand-run.ts`, `hand-pad.tsx`) and
-  the phone play sheet (`play-sheet.tsx`) are in the same section.
-- Failover: `src/components/game/failover/`, a TypeScript port of Server Survival (MIT): a pure
-  fixed-tick sim in `sim/`, a three.js view in `scene/` that only reads it, and a React HUD in
-  `ui/`. Its Daily Incident ranks on the arcade board through a proof-verified entry that replays
-  the action log on the server (`src/lib/arcade/failover-verify.ts`, `SHADOW` still on). See
-  DESIGN.md's "Failover" section and its register entries.
 - First-party PostHog: the browser posts to `/_p/4qe` (`src/lib/posthog-proxy.ts` holds the path
   and rewrites), `src/proxy.ts` (Next 16's `middleware`) hops capture to an internal origin for
   the visitor's IP and re-creates the trailing-slash 308 that `skipTrailingSlashRedirect` turned
-  off. See DESIGN.md's register and RUNBOOK.md's "Analytics proxy".
+  off; it also 308s the URLs of removed games to `/games` (`src/lib/removed-routes.ts`). See DESIGN.md's register and RUNBOOK.md's "Analytics proxy".
 - AI chat: CopilotKit + OpenRouter, proxied through `src/app/api/copilotkit/route.ts`.
 
 ## Hard boundaries
