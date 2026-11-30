@@ -64,7 +64,14 @@ export const config = {
   // the slashless 308, is only wanted for the slash form). So only an /api path that does NOT end
   // in a slash skips it: `/api/leads/` still runs and still gets its 308, and a bare `/api` or a
   // lookalike (`/apix`) is unaffected.
+  // The last two entries are the removed games' route trees (src/lib/removed-routes.ts). The first
+  // pattern skips any path ending in a static-file extension, which would let
+  // `/games/failover/opengraph-image.png` (the old share image) fall through to a 404; these
+  // entries match the whole tree whatever it ends in. They match nothing else, so no other path
+  // changes behavior. Keep them in step with REMOVED_GAME_PATH.
   matcher: [
     "/((?!_next/static|_next/image|monitoring$|api/.*[^/]$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|css|js|woff2?|map|webmanifest)$).*)",
+    "/games/failover/:path*",
+    "/games/script-knight/:path*",
   ],
 };
