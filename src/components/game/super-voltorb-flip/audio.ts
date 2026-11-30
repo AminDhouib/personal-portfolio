@@ -186,13 +186,29 @@ const completionTimers = new Set<number>();
 const voices = new Set<CueHandle>();
 let generation = 0;
 
+// Counts the times the tab went hidden, so a cue can tell that the tab was hidden at any point while
+// its recording loaded, not only at the instant the load finished (hide, return, then decode).
+// Listening starts with the first cue and is never removed: one listener for the page's life.
+let hiddenEpoch = 0;
+let watchingVisibility = false;
+function watchVisibility(): void {
+  if (watchingVisibility || typeof document === "undefined") return;
+  watchingVisibility = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hiddenEpoch += 1;
+  });
+}
+
 function playCue(name: SfxName): Promise<void> {
   const sample = SFX_SAMPLES[name];
   return new Promise((resolve) => {
     if (globalMuted || typeof window === "undefined") return resolve();
     const m = getMaster();
-    const askedAt = Date.now();
+    // A monotonic clock: a system-clock jump while the recording loads must not skew the offset.
+    const askedAt = performance.now();
     const asked = generation;
+    const hiddenAtAsk = hiddenEpoch;
+    watchVisibility();
     // Resolve at the recording's nominal end even without audio, so gameplay that awaits a
     // cue (the risk fanfare gating the board) keeps the same pacing.
     const timer = window.setTimeout(() => {
@@ -221,10 +237,11 @@ function playCue(name: SfxName): Promise<void> {
     if (ready) return start(ready, 0);
     void decodeSample(name, m).then((buffer) => {
       if (!buffer || asked !== generation || globalMuted) return;
-      // The hidden-tab handler stops the music; a cue that finishes loading after the tab was
-      // hidden stays silent too.
+      // The hidden-tab handler stops the music; a cue whose tab was hidden at any point while it
+      // loaded (even if it is back by now) stays silent too.
+      if (hiddenEpoch !== hiddenAtAsk) return;
       if (typeof document !== "undefined" && document.hidden) return;
-      const lateMs = Date.now() - askedAt;
+      const lateMs = Math.max(0, performance.now() - askedAt);
       if (lateMs >= sample.ms || lateMs / 1000 >= buffer.duration) return;
       if (name !== "riskWarning" && lateMs > MAX_LATE_MS) return;
       start(buffer, lateMs);
