@@ -897,7 +897,7 @@ current tree on 2026-07-07.
   when the page already has user activation it also decodes right away); a cue whose file is still
   loading plays when it is ready, starting at the offset its own timeline has reached (so the fanfare
   is over when the board is released), unless it would be more than 400 ms late (the fanfare is
-  exempt) or the tab was hidden meanwhile; teardown (`stopAllCues`) stops every sounding voice until
+  exempt) or the tab was hidden at any point while it loaded (a visibility epoch, so hide-then-return counts); its offset is measured on a monotonic clock and never negative; teardown (`stopAllCues`) stops every sounding voice until
   its source ends and ignores every load still in flight (a generation counter),
   and a file that fails to load or decode is silent for that cue and retried by the next one. Nothing
   synthesized stands in for a recording any more: `sound-cues.ts` keeps its note tables only
