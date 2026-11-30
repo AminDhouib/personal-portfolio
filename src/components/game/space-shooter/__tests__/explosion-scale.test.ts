@@ -75,19 +75,20 @@ describe("spawnExplosion", () => {
     expect(e?.scale).toBeCloseTo(0.15);
   });
 
-  it("never grows an explosion past twice its requested scale while ticking", () => {
+  it("advances a tracked explosion through runTick on explosionScale and removes it at the end of its life", () => {
     const g = createRefs();
     let clock = 200_000;
     vi.spyOn(performance, "now").mockImplementation(() => clock);
     startRun(g);
     g.explosions.length = 0;
-    // A muzzle flash, a coin sparkle and a boss-sized burst.
-    spawnExplosion(g, 0, 0, 1.4, "#fde047", 120, 0.12);
-    spawnExplosion(g, 0, 0, 0, "#fde047", 360, 0.22);
-    spawnExplosion(g, 0, 0, 0, "#ef4444", 900, 0.9);
-    const ceilings = new Map(g.explosions.map((e) => [e.id, e.baseScale * 2]));
-    for (let i = 0; i < 70; i++) {
-      clock += 16;
+    const base = 0.8;
+    const duration = 1000;
+    spawnExplosion(g, 0, 0, 0, "#ef4444", duration, base);
+    const tracked = g.explosions[0];
+    expect(tracked).toBeDefined();
+    const id = tracked!.id;
+    const startedAt = tracked!.startedAt;
+    const tick = () => {
       runTick(
         g,
         0.016,
@@ -95,12 +96,31 @@ describe("spawnExplosion", () => {
         () => {},
         () => {},
       );
-      for (const e of g.explosions) {
-        const ceiling = ceilings.get(e.id);
-        // Bursts the tick itself spawns (auto-fire muzzle flash) are not in the map.
-        if (ceiling !== undefined) expect(e.scale).toBeLessThanOrEqual(ceiling + 1e-9);
-        expect(e.scale).toBeLessThan(2);
-      }
-    }
+      return g.explosions.find((e) => e.id === id);
+    };
+
+    // Age 0: half the spawn scale, fully opaque.
+    clock = startedAt;
+    let e = tick();
+    expect(e?.scale).toBeCloseTo(base * 0.5, 10);
+    expect(e?.opacity).toBeCloseTo(1, 10);
+
+    // Age 0.5: 1.25x the spawn scale, half opacity.
+    clock = startedAt + duration * 0.5;
+    e = tick();
+    expect(e?.scale).toBeCloseTo(base * 1.25, 10);
+    expect(e?.opacity).toBeCloseTo(0.5, 10);
+
+    // Age 0.95: close to the 2x ceiling but not past it.
+    clock = startedAt + duration * 0.95;
+    e = tick();
+    expect(e?.scale).toBeCloseTo(base * (0.5 + 1.5 * 0.95), 10);
+    expect(e?.scale).toBeLessThan(base * 2);
+    expect(e?.opacity).toBeCloseTo(0.05, 10);
+
+    // Past its duration the explosion is gone.
+    clock = startedAt + duration + 1;
+    expect(tick()).toBeUndefined();
+    expect(g.explosions.some((x) => x.id === id)).toBe(false);
   });
 });
