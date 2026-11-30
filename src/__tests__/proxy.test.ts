@@ -199,6 +199,9 @@ describe("proxy: removed games", () => {
     "/games/script-knight/",
     "/games/failover/opengraph-image",
     "/games/script-knight/opengraph-image-1abc",
+    "/games/failover/opengraph-image.png",
+    "/games/script-knight/opengraph-image.png",
+    "/games/script-knight/a/b.svg",
   ])("redirects %s to the games hub in one permanent hop", async (path) => {
     const response = await proxy(request(path));
     expect(response.status).toBe(308);
@@ -232,13 +235,44 @@ describe("proxy: matcher", () => {
       nextConfig: Record<string, never>,
     ): Array<{ regexp: string }>;
   };
-  const compiled = getMiddlewareMatchers(config.matcher, {})[0];
-  if (!compiled) throw new Error("expected one compiled matcher");
-  const matcherRegExp = new RegExp(compiled.regexp);
-  const matches = (path: string) => matcherRegExp.test(path);
+  // The proxy runs when ANY compiled entry matches.
+  const compiled = getMiddlewareMatchers(config.matcher, {}).map((m) => new RegExp(m.regexp));
+  const matches = (path: string) => compiled.some((regexp) => regexp.test(path));
 
-  it("is a single statically-analysable pattern", () => {
-    expect(config.matcher).toHaveLength(1);
+  it("is one catch-all pattern plus one entry per removed game, all static strings", () => {
+    expect(config.matcher).toEqual([
+      expect.stringMatching(/^\/\(\(\?!_next\/static/),
+      "/games/failover/:path*",
+      "/games/script-knight/:path*",
+    ]);
+    expect(compiled).toHaveLength(3);
+  });
+
+  // The catch-all skips any path ending in a static-file extension, so the removed games' own
+  // trees are matched by their own entries: the old share image must be redirected, not 404.
+  it("runs for the removed games' trees even where a file extension would skip them", () => {
+    for (const path of [
+      "/games/failover/opengraph-image.png",
+      "/games/script-knight/opengraph-image.png",
+      "/games/script-knight/opengraph-image-1abc.png",
+      "/games/failover/a/b.svg",
+      "/games/failover/x.js",
+    ]) {
+      expect(matches(path), path).toBe(true);
+    }
+  });
+
+  it("does not widen what skips the proxy for any other path", () => {
+    for (const path of [
+      "/games/hextris/opengraph-image.png",
+      "/games/failover.png",
+      "/games/failover-notes/x.png",
+      "/games/script-knights/x.png",
+      "/games/x/failover/y.png",
+      "/logo.svg",
+    ]) {
+      expect(matches(path), path).toBe(false);
+    }
   });
 
   it("runs for pages, the proxy path and trailing-slash lookalikes of files", () => {

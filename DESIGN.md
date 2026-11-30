@@ -607,7 +607,7 @@ current tree on 2026-07-07.
   (`SHOOTER_CAPTION`) the game renders under it, so the swap moves nothing. The gate sits inside
   `WebGLOnly`, so a browser without WebGL still gets the notice at once. Do not move the game back
   to mount-at-load, and give any new heavy embed below the fold the same treatment.
-- **The `/games` grid shows the 8 public games.** None is currently `hidden`; the flag in
+- **The `/games` grid shows the 6 public games.** None is currently `hidden`; the flag in
   `games-meta.ts` is the way to take a game out of rotation without deleting code (the
   route still works if visited directly, but its page is `noindex` and it is left out of the
   sitemap and every "other games" list). Tower Stacker was hidden until its first-party rebuild. `password-game` (The Password Game 2) is `external: true`: its card is live in
@@ -1538,7 +1538,11 @@ time_ms)` for `?seed=` and the daily board, `(time_ms, id)` for the unfiltered t
   `src/lib/removed-routes.ts`; `src/__tests__/proxy.test.ts` and `e2e/games-hub.spec.ts` pin it).
   The proxy already owns the site's redirects and their tests, and `next.config.ts` has no
   `redirects()`; adding the second mechanism for two paths would split them. The check runs before
-  the slashless rule so a slash form is one hop, not two. A third removed game is one more
+  the slashless rule so a slash form is one hop, not two. The matcher also names both trees
+  (`/games/failover/:path*`, `/games/script-knight/:path*`) because its catch-all skips paths that
+  end in a file extension, which would leave the old `opengraph-image.png` a 404; no other path is
+  affected (pinned in `proxy.test.ts`). `src/__tests__/three-import-graph.test.ts` keeps the generic
+  guard that no first-load root statically imports `three`, born as Failover's lazy-boundary test. A third removed game is one more
   alternative in that regular expression. Do not turn the redirect into a 404 or 410: inbound links
   and the search index still point at these URLs.
 - **`/monitoring` bypasses `src/proxy.ts` on purpose.** Next buffers a request body in the proxy
