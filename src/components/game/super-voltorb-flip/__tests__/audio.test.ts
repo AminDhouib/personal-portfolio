@@ -349,6 +349,52 @@ describe("sfx", () => {
     }
   });
 
+  it("stays silent when the tab was hidden and came back before the recording loaded", async () => {
+    const { release } = holdSfxFetch();
+    const { sfx } = await load();
+    void sfx.riskWarning();
+    await vi.advanceTimersByTimeAsync(100);
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+    }
+    document.dispatchEvent(new Event("visibilitychange"));
+    release();
+    await settle();
+    expect(ctx.noiseSources).toHaveLength(0);
+  });
+
+  it("still plays a cue requested after the tab came back, whatever happened before it", async () => {
+    const { release } = holdSfxFetch();
+    const { sfx } = await load();
+    void sfx.flip();
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+    }
+    void sfx.voltorbPop();
+    release();
+    await settle();
+    expect(ctx.noiseSources.map(playedUrl)).toEqual([`${SFX}/voltorb-pop.mp3`]);
+  });
+
+  it("never starts a recording at a negative offset when the system clock jumps back while it loads", async () => {
+    const { release } = holdSfxFetch();
+    const { sfx } = await load();
+    void sfx.flip();
+    await vi.advanceTimersByTimeAsync(100);
+    vi.setSystemTime(Date.now() - 60_000);
+    release();
+    await settle();
+    expect(ctx.noiseSources).toHaveLength(1);
+    expect(ctx.noiseSources[0]!.offsets[0]).toBeGreaterThanOrEqual(0);
+    expect(ctx.noiseSources[0]!.offsets[0]).toBeCloseTo(0.1, 6);
+  });
+
   it("stays silent, keeps its pacing and retries on the next cue when a recording fails to load", async () => {
     let fail = true;
     const fetchMock = stubSfxFetch((url) =>
