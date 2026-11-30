@@ -42,11 +42,12 @@ export function DeviceStats() {
       </h2>
       {/* The same chips in every state, each a fixed 144px tall, so a first visit, a returning
           player and the server render all occupy the same space. Two columns, then three from
-          sm. A last chip alone on its row spans the row: an odd last one on a phone, a 3n+1
-          last one from sm. Each rule holds only at its own width, so they never compete. */}
+          sm. A last chip that does not fill its row spans the rest of it: an odd last one on a
+          phone, a 3n+1 last one (alone) or a 3n+2 last one (beside one) from sm. Each rule holds
+          only at its own width, so they never compete. */}
       <ul
         role="list"
-        className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:[&>*:nth-child(3n+1):last-child]:col-span-3"
+        className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 max-sm:[&>*:last-child:nth-child(odd)]:col-span-2 sm:[&>*:nth-child(3n+1):last-child]:col-span-3 sm:[&>*:nth-child(3n+2):last-child]:col-span-2"
       >
         {statChips(stats).map((item) => (
           <li key={item.slug} className="min-w-0">

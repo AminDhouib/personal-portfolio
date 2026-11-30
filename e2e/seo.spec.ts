@@ -334,7 +334,7 @@ test("the sitemap and llms.txt list exactly the public games, no more and no few
   // Guard the derived lists: a wrong `hidden` flag must not pass silently.
   expect(publicGames.length).toBeGreaterThan(1);
   expect(GAMES.find((g) => g.slug === "tower-stacker")?.hidden).toBeUndefined();
-  expect(GAMES.find((g) => g.slug === "failover")?.hidden).toBeUndefined();
+  expect(GAMES.find((g) => g.slug === "typing-speed")?.hidden).toBeUndefined();
   const expected = publicGames.map((g) => g.slug).sort();
 
   // Set equality, not containment: a hidden game leaking into either surface and a public one

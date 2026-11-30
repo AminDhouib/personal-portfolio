@@ -15,7 +15,7 @@ export interface RateLimitOptions {
   /** Length of the sliding window in milliseconds. */
   windowMs: number;
   /**
-   * A process-wide bucket (one budget shared by every caller, such as the failover replay cap). It
+   * A process-wide bucket (one budget shared by every caller). It
    * lives in its own map that is never evicted, so churning per-client keys cannot forgive it. Only
    * for a small, fixed set of keys chosen by the code: a key built from client input must not set
    * this, because that map has no cap.

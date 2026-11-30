@@ -56,7 +56,6 @@ obtain it, and the one emergency bypass.
 src/
   app/          Next.js App Router routes: pages + API routes (chat, leaderboards, leads)
   components/   React components (blog, chat, games, layout, sections, three, ui)
-                game/failover/: the cloud-survival game (pure TS sim, three.js scene, HUD)
   data/         Static app data (e.g. Password Game 2 feed data: wordle, chess, capitals)
   lib/          Server-side utilities: GitHub stats, GA4, blog loader, leaderboard store
   test/         Vitest setup
@@ -82,7 +81,7 @@ The site is self-hosted via [Dokploy](https://dokploy.com/) (Docker) on a home s
 **CI/CD.** `.github/workflows/ci.yml` runs on every push and pull request, except changes that touch only root-level `*.md`, `docs/**`, `audit/**`, `LICENSE`, `NOTICE` or `.claude/**` (those skip the whole workflow, `deploy` included). Nested markdown such as `public/**/CREDITS.md` still runs it.
 
 1. `lint-and-test` job — install, format, lint, typecheck, drift and pin checks, knip, tests with coverage. It does not build.
-2. `build` job — one production build (with a throwaway `NEXT_PUBLIC_GA4_ID`), the bundle budget check, and a standalone tarball artifact that `e2e` downloads instead of rebuilding.
+2. `build` job — one production build (with a throwaway `NEXT_PUBLIC_GA4_ID`) and a standalone tarball artifact that `e2e` downloads instead of rebuilding.
 3. `lighthouse` job — keeps its own build without the GA4 id, because the gtag bootstrap cost the homepage performance score (0.48 to 0.41).
 4. `e2e` job — Playwright against the artifact from `build`.
 5. `db-integration` job — the arcade store against a throwaway Postgres service container.

@@ -11,9 +11,7 @@ export type GameSlug =
   | "tower-stacker"
   | "typing-speed"
   | "super-voltorb-flip"
-  | "password-game"
-  | "script-knight"
-  | "failover";
+  | "password-game";
 
 export interface GameMeta {
   slug: GameSlug;
@@ -99,27 +97,6 @@ export const GAMES: GameMeta[] = [
     accent: "#f472b6",
     accentTailwind: "accent-pink",
     external: true,
-  },
-  {
-    slug: "script-knight",
-    title: "Script Knight",
-    tagline: "Write the code, climb the tower",
-    description:
-      "A coding game where the knight does exactly what your JavaScript tells it to. Read the floor, write a Player class, press Run and watch the replay as you climb the tower and fight, rescue and outwit your way to the stairs.",
-    controls: "Write JavaScript in the editor, then press Run. Ctrl or Cmd + Enter runs too.",
-    accent: "#4ade80",
-    accentTailwind: "accent-green",
-  },
-  {
-    slug: "failover",
-    title: "Failover",
-    tagline: "Build a cloud that survives the traffic",
-    description:
-      "A cloud architecture survival game. Place firewalls, load balancers, servers and databases, wire them up from the Internet, and keep money and reputation above water as the traffic grows and incidents strike.",
-    controls:
-      "Click to build and link. WASD or drag to pan, wheel to zoom, Q and E to turn, Space to pause.",
-    accent: "#06b6d4",
-    accentTailwind: "accent-cyan",
   },
 ];
 
