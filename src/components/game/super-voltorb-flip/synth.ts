@@ -31,7 +31,7 @@ export interface GainLike extends NodeLike {
 }
 
 interface SourceLike extends NodeLike {
-  start(when: number): void;
+  start(when: number, offset?: number): void;
   stop(when: number): void;
   onended: ((ev: Event) => void) | null;
 }
@@ -55,6 +55,7 @@ interface CompressorLike extends NodeLike {
 }
 
 export interface BufferLike {
+  readonly duration: number;
   getChannelData(channel: number): Float32Array;
 }
 
@@ -203,8 +204,10 @@ export function scheduleCue(ctx: CtxLike, dest: NodeLike, cue: Cue, startAt: num
 
 /**
  * Play a decoded recording once through `dest` at `volume` (a plain linear gain), starting at
- * context time `startAt`. Every call makes its own source, so repeated plays of one buffer
- * overlap instead of cutting each other off. stop() fades the voice out over DECLICK.
+ * context time `startAt`, `offset` seconds into the recording (a cue that was late to load starts
+ * where its timeline already is). Every call makes its own source, so repeated plays of one
+ * buffer overlap instead of cutting each other off. `onEnded` fires when the source ends or is
+ * stopped. stop() fades the voice out over DECLICK.
  */
 export function playSample(
   ctx: CtxLike,
@@ -212,6 +215,8 @@ export function playSample(
   buffer: BufferLike,
   volume: number,
   startAt: number,
+  offset = 0,
+  onEnded?: () => void,
 ): CueHandle {
   const src = ctx.createBufferSource();
   src.buffer = buffer;
@@ -222,8 +227,9 @@ export function playSample(
   src.onended = () => {
     src.disconnect();
     gain.disconnect();
+    onEnded?.();
   };
-  src.start(startAt);
+  src.start(startAt, offset);
   return {
     stop() {
       rampTo(ctx, gain.gain, 0);

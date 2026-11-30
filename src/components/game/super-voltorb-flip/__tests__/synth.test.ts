@@ -128,7 +128,7 @@ describe("scheduleCue", () => {
 });
 
 describe("playSample", () => {
-  const BUFFER = { getChannelData: () => new Float32Array(1) };
+  const BUFFER = { duration: 1, getChannelData: () => new Float32Array(1) };
 
   it("plays the buffer once at the given level, starting at the given time", () => {
     const ctx = makeFakeCtx();

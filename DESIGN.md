@@ -900,7 +900,10 @@ current tree on 2026-07-07.
   stays one switch (the master gain) for every cue. `playMusic` starts
   `preloadSfx()`, a fetch-only warm-up of all fourteen files (no `AudioContext` before a gesture;
   when the page already has user activation it also decodes right away); a cue whose file is still
-  loading plays when it is ready unless it would be more than 400 ms late (the fanfare is exempt),
+  loading plays when it is ready, starting at the offset its own timeline has reached (so the fanfare
+  is over when the board is released), unless it would be more than 400 ms late (the fanfare is
+  exempt) or the tab was hidden meanwhile; teardown (`stopAllCues`) stops every sounding voice until
+  its source ends and ignores every load still in flight (a generation counter),
   and a file that fails to load or decode is silent for that cue and retried by the next one. Nothing
   synthesized stands in for a recording any more: `sound-cues.ts` keeps its note tables only
   because the timing constants and the `ms` of `levelClear` and `gameOver` live there, and
