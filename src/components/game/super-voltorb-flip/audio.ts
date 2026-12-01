@@ -208,6 +208,8 @@ function playCue(name: SfxName): Promise<void> {
     const askedAt = performance.now();
     const asked = generation;
     const hiddenAtAsk = hiddenEpoch;
+    // Already hidden when asked: no later visibilitychange will say so, so remember it here.
+    const askedHidden = typeof document !== "undefined" && document.hidden;
     watchVisibility();
     // Resolve at the recording's nominal end even without audio, so gameplay that awaits a
     // cue (the risk fanfare gating the board) keeps the same pacing.
@@ -239,7 +241,7 @@ function playCue(name: SfxName): Promise<void> {
       if (!buffer || asked !== generation || globalMuted) return;
       // The hidden-tab handler stops the music; a cue whose tab was hidden at any point while it
       // loaded (even if it is back by now) stays silent too.
-      if (hiddenEpoch !== hiddenAtAsk) return;
+      if (askedHidden || hiddenEpoch !== hiddenAtAsk) return;
       if (typeof document !== "undefined" && document.hidden) return;
       const lateMs = Math.max(0, performance.now() - askedAt);
       if (lateMs >= sample.ms || lateMs / 1000 >= buffer.duration) return;
