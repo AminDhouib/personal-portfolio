@@ -1,6 +1,9 @@
 import type { Cue } from "./sound-cues";
 
-// Web Audio scheduling for Super Voltorb Flip's synthesized cues.
+// Web Audio scheduling for Super Voltorb Flip: the master bus (mute switch and limiter), the
+// scheduler for the synthesized cue tables (scheduleCue; since T-22784 no live cue uses it, the
+// sound effects are the original recordings) and playSample, which plays a decoded recording
+// through the same bus.
 //
 // Dependency-injectable: every function takes a context shaped like CtxLike,
 // so tests pass a recording fake and a real AudioContext satisfies the same
@@ -28,7 +31,7 @@ export interface GainLike extends NodeLike {
 }
 
 interface SourceLike extends NodeLike {
-  start(when: number): void;
+  start(when: number, offset?: number): void;
   stop(when: number): void;
   onended: ((ev: Event) => void) | null;
 }
@@ -51,7 +54,8 @@ interface CompressorLike extends NodeLike {
   release: ParamLike;
 }
 
-interface BufferLike {
+export interface BufferLike {
+  readonly duration: number;
   getChannelData(channel: number): Float32Array;
 }
 
@@ -71,6 +75,8 @@ export interface CtxLike {
   createDynamicsCompressor(): CompressorLike;
   createBuffer(channels: number, length: number, sampleRate: number): BufferLike;
   createBufferSource(): BufferSourceLike;
+  /** Decodes an encoded file (an mp3) into a buffer; the promise form, no callbacks. */
+  decodeAudioData(data: ArrayBuffer): Promise<BufferLike>;
 }
 
 export interface Master {
@@ -192,6 +198,42 @@ export function scheduleCue(ctx: CtxLike, dest: NodeLike, cue: Cue, startAt: num
         rampTo(ctx, v.gain.gain, 0);
         v.src.stop(now + DECLICK + 0.002);
       }
+    },
+  };
+}
+
+/**
+ * Play a decoded recording once through `dest` at `volume` (a plain linear gain), starting at
+ * context time `startAt`, `offset` seconds into the recording (a cue that was late to load starts
+ * where its timeline already is). Every call makes its own source, so repeated plays of one
+ * buffer overlap instead of cutting each other off. `onEnded` fires when the source ends or is
+ * stopped. stop() fades the voice out over DECLICK.
+ */
+export function playSample(
+  ctx: CtxLike,
+  dest: NodeLike,
+  buffer: BufferLike,
+  volume: number,
+  startAt: number,
+  offset = 0,
+  onEnded?: () => void,
+): CueHandle {
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  const gain = ctx.createGain();
+  gain.gain.value = volume;
+  src.connect(gain);
+  gain.connect(dest);
+  src.onended = () => {
+    src.disconnect();
+    gain.disconnect();
+    onEnded?.();
+  };
+  src.start(startAt, offset);
+  return {
+    stop() {
+      rampTo(ctx, gain.gain, 0);
+      src.stop(ctx.currentTime + DECLICK + 0.002);
     },
   };
 }

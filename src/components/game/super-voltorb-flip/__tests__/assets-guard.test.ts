@@ -10,8 +10,13 @@ import { describe, it, expect } from "vitest";
 // HeartGold/SoulSilver music back ("we need to use those assets to make the right
 // recreation", T-6535), reversing part of the 2026-10-07 cleanup. This guard is therefore an
 // explicit allowlist of exactly the restored files, not a blanket ban: any other image, any
-// other audio file, any sprites/upstream path, any sfx folder and any asset-prep script still
-// fails. Widening the lists below needs the owner's say-so and a comment saying whose.
+// other audio file, any sprites/upstream path and any asset-prep script still fails. Widening the
+// lists below needs the owner's say-so and a comment saying whose.
+//
+// On 2026-11-29 Amin asked for the original sound effects back too ("we had the original sound
+// effects playing, we need to bring these back for accuracy, we want it to feel exactly like the
+// original game", T-22784), reversing the last part of the 2026-10-07 cleanup. The sfx folder is
+// therefore allowed, with exactly the fourteen files below and nothing else.
 
 const ROOT = process.cwd();
 const GAME_DIR = join(ROOT, "public", "games", "super-voltorb-flip");
@@ -46,6 +51,26 @@ const RESTORED_AUDIO = [
   "audio/game_over.mp3",
 ];
 
+// The original sound effects and the risk-warning fanfare (T-22784): one file per game event,
+// see sfx-samples.ts for the event to file map. (The old set also had board-reveal.mp3; no code
+// ever played it, so it is not restored.)
+const RESTORED_SFX = [
+  "sfx/back-button.mp3",
+  "sfx/card-flip.mp3",
+  "sfx/coin-payout-last.mp3",
+  "sfx/coin-payout-one.mp3",
+  "sfx/decide.mp3",
+  "sfx/invalid-tap.mp3",
+  "sfx/level-clear.mp3",
+  "sfx/level-down.mp3",
+  "sfx/level-up.mp3",
+  "sfx/memo-select.mp3",
+  "sfx/memo-toggle.mp3",
+  "sfx/tile-flip.mp3",
+  "sfx/voltorb-pop.mp3",
+  "sfx/warning-fanfare.mp3",
+];
+
 // CC0 tracks for the abandoned skin variants. Kept on purpose (owner ruling: the existing CC0
 // music stays); nothing plays them, so the "referenced from source" check skips exactly these.
 // The credits check still covers them.
@@ -62,6 +87,7 @@ const ALLOWED_FILES = [
   ...RESTORED_SPRITES,
   ...SPRITE_NOTICES,
   ...RESTORED_AUDIO,
+  ...RESTORED_SFX,
   ...KEPT_UNWIRED_MUSIC,
   ...NON_ASSETS,
 ].sort();
@@ -113,11 +139,15 @@ describe("Super Voltorb Flip assets", () => {
 
   it("ships no audio except the restored originals and the kept CC0 tracks", () => {
     const audio = shippedFiles().filter((f) => AUDIO_EXT.test(f));
-    expect(audio).toEqual([...RESTORED_AUDIO, ...KEPT_UNWIRED_MUSIC].sort());
+    expect(audio).toEqual([...RESTORED_AUDIO, ...RESTORED_SFX, ...KEPT_UNWIRED_MUSIC].sort());
   });
 
-  it("ships no sfx folder, no sprites/upstream and no other sprite", () => {
-    expect(existsSync(join(GAME_DIR, "sfx"))).toBe(false);
+  it("ships only the fourteen sound-effect files in sfx/, and nothing but mp3 there", () => {
+    const sfx = shippedFiles().filter((f) => f.startsWith("sfx/"));
+    expect(sfx).toEqual([...RESTORED_SFX].sort());
+  });
+
+  it("ships no sprites/upstream and no other sprite", () => {
     expect(existsSync(join(GAME_DIR, "sprites", "upstream"))).toBe(false);
     for (const file of shippedFiles().filter((f) => f.startsWith("sprites/"))) {
       expect(file, `${file} is a sprite that was not restored`).toMatch(
@@ -133,7 +163,8 @@ describe("Super Voltorb Flip assets", () => {
       .filter(
         (f) =>
           !f.includes("/public/games/super-voltorb-flip/music/") &&
-          !f.includes("/public/games/super-voltorb-flip/audio/"),
+          !f.includes("/public/games/super-voltorb-flip/audio/") &&
+          !f.includes("/public/games/super-voltorb-flip/sfx/"),
       )
       .filter((f) => !OTHER_AUDIO_ALLOWED.some((d) => f.includes(`/public/${d}/`)));
     expect(strays).toEqual([]);
@@ -149,9 +180,16 @@ describe("Super Voltorb Flip assets", () => {
     }
   });
 
-  it("credits every music track and jingle in a CREDITS.md table row", () => {
+  it("references every sound-effect file from code, not just a comment", () => {
+    for (const file of RESTORED_SFX) {
+      const name = basename(file);
+      expect(sourceCode, `${file} is shipped but no code names it`).toContain(`"${name}"`);
+    }
+  });
+
+  it("credits every music track, jingle and sound effect in a CREDITS.md table row", () => {
     const credits = readFileSync(join(GAME_DIR, "music", "CREDITS.md"), "utf8");
-    for (const file of [...RESTORED_AUDIO, ...KEPT_UNWIRED_MUSIC]) {
+    for (const file of [...RESTORED_AUDIO, ...RESTORED_SFX, ...KEPT_UNWIRED_MUSIC]) {
       const name = basename(file);
       expect(credits, `${name} has no credits table row`).toContain(`| \`${name}\` |`);
     }
@@ -167,8 +205,10 @@ describe("Super Voltorb Flip assets", () => {
     }
   });
 
-  it("loads no sfx path and no audio path outside the audio folder from source", () => {
-    expect(sourceText).not.toMatch(/super-voltorb-flip\/sfx/);
+  it("loads audio from source only through the audio and sfx folders", () => {
+    const sfxBases = sourceText.match(/super-voltorb-flip\/sfx[^"'`\s]*/g) ?? [];
+    expect(sfxBases.length).toBeGreaterThan(0);
+    for (const base of sfxBases) expect(base).toBe("super-voltorb-flip/sfx");
     const bases = sourceText.match(/super-voltorb-flip\/audio[^"'`\s]*/g) ?? [];
     for (const base of bases) expect(base).toBe("super-voltorb-flip/audio");
   });
