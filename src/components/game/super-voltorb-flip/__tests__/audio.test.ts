@@ -366,6 +366,22 @@ describe("sfx", () => {
     expect(ctx.noiseSources).toHaveLength(0);
   });
 
+  it("stays silent when the cue was requested in a hidden tab that became visible before the recording loaded", async () => {
+    const { release } = holdSfxFetch();
+    const { sfx } = await load();
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    try {
+      void sfx.flip();
+      await vi.advanceTimersByTimeAsync(100);
+    } finally {
+      Reflect.deleteProperty(document, "hidden");
+    }
+    document.dispatchEvent(new Event("visibilitychange"));
+    release();
+    await settle();
+    expect(ctx.noiseSources).toHaveLength(0);
+  });
+
   it("still plays a cue requested after the tab came back, whatever happened before it", async () => {
     const { release } = holdSfxFetch();
     const { sfx } = await load();
