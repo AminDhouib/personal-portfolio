@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createRefs, startRun } from "../run-init";
 import { runTick } from "../game-tick";
-import { explosionScale, spawnExplosion } from "../spawning";
+import { explosionScale, fireBullets, spawnExplosion } from "../spawning";
 import type { Viewport } from "../types";
 
 // The owner's report: a huge yellow faceted ring and glow disc filled the canvas
@@ -122,5 +122,68 @@ describe("spawnExplosion", () => {
     clock = startedAt + duration + 1;
     expect(tick()).toBeUndefined();
     expect(g.explosions.some((x) => x.id === id)).toBe(false);
+  });
+});
+
+// The spawn sites the owner saw blow up: pin the scales they actually pass, so a
+// typo at the call site (0.12 -> 1.2) cannot bring the screen-sized halo back
+// while the explosionScale unit tests stay green.
+describe("real spawn sites stay small", () => {
+  beforeEach(() => {
+    stubMatchMedia();
+    localStorage.clear();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it("fires a muzzle flash that never grows past 0.3", () => {
+    const g = createRefs();
+    vi.spyOn(performance, "now").mockReturnValue(100_000);
+    startRun(g);
+    g.explosions.length = 0;
+    const sounds = { play: () => {} } as unknown as Parameters<typeof fireBullets>[2];
+    fireBullets(g, 100_000, sounds);
+    expect(g.explosions).toHaveLength(1);
+    const flash = g.explosions[0]!;
+    expect(flash.baseScale).toBe(0.12);
+    expect(explosionScale(flash.baseScale, 1)).toBeLessThan(0.3);
+  });
+
+  it("collects a coin into sparkles that never grow past 0.5", () => {
+    const g = createRefs();
+    let clock = 100_000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    startRun(g);
+    g.invulnUntil = clock - 1;
+    g.obstacles.length = 0;
+    g.explosions.length = 0;
+    g.coins.push({
+      id: 1,
+      x: g.shipX,
+      y: g.shipY,
+      z: g.shipZ,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      vx: 0,
+      vy: 0,
+      value: 3,
+    });
+    clock += 16;
+    runTick(
+      g,
+      0.016,
+      VIEWPORT,
+      () => {},
+      () => {},
+    );
+    expect(g.coins).toHaveLength(0);
+    // The pickup spawns one 360ms core and two 240/260ms flecks.
+    const sparkles = g.explosions.filter((e) => [360, 240, 260].includes(e.duration));
+    expect(sparkles.map((e) => e.baseScale).sort((a, b) => a - b)).toEqual([0.1, 0.1, 0.22]);
+    for (const s of sparkles) expect(explosionScale(s.baseScale, 1)).toBeLessThan(0.5);
   });
 });
