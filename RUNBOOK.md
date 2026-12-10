@@ -166,12 +166,16 @@ Do not consider a change shipped until steps 1 to 3 all pass. A merge to `main`,
 
 - A gate job failed (including `dependency-audit` on a newly published advisory): fix it on
   `main`; the next green push releases. If the cause was transient (a registry hiccup), re-run
-  the whole workflow (`gh run rerun <run-id>`) so a fresh `release` job publishes again; whether
-  Dokploy re-reads an old Deployment after a partial re-run turns the run green is unverified.
+  the whole workflow (`gh run rerun <run-id>`) so a fresh `release` job publishes again, but
+  only when that run is for the current `main` HEAD: compare `git ls-remote origin
+  refs/heads/main` with the run's `headSha` (`gh run view <run-id> --json headSha`). A re-run of
+  an older run republishes an older commit over a newer `main`; if `main` has moved on, push or
+  merge a new commit, or let the next `main` run release. Whether Dokploy re-reads an old
+  Deployment after a partial re-run turns the run green is unverified.
 - GHCR was slow to serve the digest anonymously: v2.0.0's readiness probe waits up to 5 minutes
   and fails the `release` step after that. Before v2.0.0 (2026-11-07 and 2026-11-08) Dokploy's
   pull failed with `denied: denied` and a manual re-run of the publish job deployed; re-run the
-  `release` job the same way.
+  `release` job the same way, with the same check that the run is for the current `main` HEAD.
 - Never deploy by hand to jump the queue while a release is pending, and do not re-trigger: that
   races the pending pull. The pre-cutover fallbacks (`compose.deploy` over the tailnet, and a
   server-side `git pull` plus `docker compose up --build` in Dokploy's git checkout) no longer
