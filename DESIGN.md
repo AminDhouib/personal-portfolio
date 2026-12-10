@@ -154,7 +154,7 @@ style suggestions.
   Score floors live in `scripts/lighthouserc.json`: SEO and accessibility are **error**-level
   and ratchet like coverage (raise when measured scores rise, never lower to make CI pass);
   performance and best-practices stay **warn**-only because CI runner timing is too noisy for a
-  hard floor. The deploy job requires this gate.
+  hard floor. The `image` job, and so the release, requires this gate.
 - **E2E gate** (CI job `e2e`, which downloads the standalone tarball the `build` job made; runs
   locally only against a booted build, see RUNBOOK.md): Playwright
   (`e2e/`, `playwright.config.ts`) drives Chrome against the standalone production build.
@@ -167,7 +167,7 @@ style suggestions.
   embedded Orbital Dodge) hold it near 15fps with idle callbacks starved, so clicks lagged past the
   test timeout. No spec drives the 3D scenes themselves. `e2e/webgl-fallback.spec.ts` pins what a
   visitor without WebGL gets instead: no uncaught errors, no canvas, the notice in place of the
-  game (see the `WebGLOnly` register entry). The deploy job requires this gate.
+  game (see the `WebGLOnly` register entry). The `image` job, and so the release, requires this gate.
 - **Security audit gate** (workflow `security-audit.yml`, a PR check beside `ci.yml`'s
   `dependency-audit` job, which stays): runs `pnpm audit --audit-level=high` through a severity
   report, plus the stale-override check no package manager performs. For every entry in
@@ -2090,11 +2090,10 @@ trigger revisiting it.
   risk). `RUNBOOK.md` documents today's manual copy-out/copy-back procedure; no automated,
   scheduled backup exists. Also carries: prod's leaderboard is near-empty for reasons predating
   the current persistence hardening, not a symptom of a live bug.
-- **Deploy authority** (owner-accepted limitation). The CI `deploy` job needs
-  `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `DOKPLOY_URL`, and `DOKPLOY_TOKEN` as repository
-  secrets to do anything; all four are unset today by explicit choice, so CI's deploy job always
-  self-skips green and manual deploy (`RUNBOOK.md`) is the standing procedure. Revival = setting
-  those four secrets.
+- **Deploy authority** (resolved by the Dokploy pull-mode release, PRs #217 and #221). CI holds
+  no Dokploy address or key: the `release` job publishes a release and Dokploy, polling GitHub,
+  deploys it, but only from a run that succeeded as a whole. The old Tailscale `deploy` job and
+  its four secrets are gone. `RUNBOOK.md`'s Deploy section has the path and how to verify it.
 - **The schema-parse eslint rule is structurally blind past its current 3-route set**
   (`local/require-schema-parse-in-routes`, audit ref NF-P3-f). It verifies a route calls some zod
   schema, not that the schema matches the route's actual data shape, and only fires per-file — a

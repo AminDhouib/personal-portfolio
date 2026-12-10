@@ -116,5 +116,7 @@ pnpm format:check && pnpm exec oxlint -c .oxlintrc.json . && pnpm lint && pnpm t
   test harness (`vi.mock("@/lib/db")` in each store's test) makes this cheap.
 - **No emojis** anywhere — code, commits, docs, comments.
 - **No drive-by refactors.** Note an adjacent problem instead of fixing it in the same change.
-- **Push to `main` is not deploy.** Nothing auto-deploys here; see RUNBOOK.md's Deploy section
-  before assuming a merged change is live.
+- **A merge to `main` deploys production, once the whole CI run is green.** The `release` job
+  publishes a Dokploy release and Dokploy pulls it later; a red job anywhere in the run means
+  nothing is deployed, even when `release` is green. See RUNBOOK.md's Deploy section before
+  assuming a merged change is live.
