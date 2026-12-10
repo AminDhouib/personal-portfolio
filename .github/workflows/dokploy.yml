@@ -8,10 +8,19 @@
 #                   identical, db/init.sql must equal the inline content byte for byte, and the app image must be exactly
 #                   ghcr.io/amindhouib/personal-portfolio/app@sha256:<64 hex> (the one form Dokploy can pin). Nothing is pushed.
 #   image           the Dockerfile builds with push: false. No secret is used, so pull requests from forks run it too.
+# The paths-ignore list is ci.yml's: a pull request that only touches those files cannot change the image or either compose
+# file, so it does not spend a runner on an image build. Keep the two lists the same.
 name: Dokploy stored compose
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
+      - "audit/**"
+      - LICENSE
+      - NOTICE
+      - ".claude/**"
 concurrency:
   group: dokploy-${{ github.ref }}
   cancel-in-progress: true
@@ -54,6 +63,9 @@ jobs:
               const b = structuredClone(source.services[name]);
               if (name === 'app') { delete a.image; delete b.image; delete b.build; }
               if (name === 'db') {
+                // The inline init.sql replaces the bind mount only if it is mounted where the postgres entrypoint reads it.
+                const initMount = [{ source: 'init_sql', target: '/docker-entrypoint-initdb.d/init.sql' }];
+                if (!same(a.configs, initMount)) fail(`db must mount configs.init_sql at /docker-entrypoint-initdb.d/init.sql and nothing else, got ${JSON.stringify(a.configs)} (${label})`);
                 delete a.configs;
                 b.volumes = (b.volumes || []).filter((v) => !(v.target || '').endsWith('/docker-entrypoint-initdb.d/init.sql'));
                 if (!same(b.volumes, a.volumes || [])) fail(`db volumes differ beyond the init.sql mount (${label})`);
