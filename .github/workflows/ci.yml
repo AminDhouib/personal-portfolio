@@ -24,6 +24,11 @@ concurrency:
   # Never cancel a push run that may be publishing a release; a superseded pull request run is cancelled.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Read-only token by default, independent of the repository's default workflow permissions. The image and release jobs
+# widen it for themselves.
+permissions:
+  contents: read
+
 jobs:
   lint-and-test:
     name: Lint, Typecheck, Test
@@ -237,12 +242,15 @@ jobs:
         if: failure()
         run: cat server.log
 
+      # .lighthouseci is a hidden directory: without include-hidden-files the action finds nothing
+      # ("No files were found with the provided path") and the reports were never uploaded.
       - name: Upload Lighthouse reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lighthouse-reports
           path: .lighthouseci
+          include-hidden-files: true
           if-no-files-found: ignore
 
   e2e:
@@ -366,9 +374,12 @@ jobs:
   # The image is inside ghcr.io/<owner>/<repo>/ (the namespace Dokploy accepts). The package must be PUBLIC (package settings on
   # GitHub). NEXT_PUBLIC_POSTHOG_KEY, NEXT_PUBLIC_POSTHOG_HOST and NEXT_PUBLIC_GA4_ID are inlined into the browser bundle at build time:
   # public client values, so repository VARIABLES. WHEN ONE CHANGES IN THE DOKPLOY ENVIRONMENT TAB, CHANGE THE SAME VARIABLE TOO.
+  # dependency-audit is a gate too: Dokploy refuses a release from a run that did not succeed as a whole ("The run did not
+  # succeed, so Dokploy released nothing"), so without it a red audit let this job push and the release job go green while
+  # nothing was deployed.
   image:
     name: Build and push the app image
-    needs: [lint-and-test, lighthouse, e2e, db-integration]
+    needs: [lint-and-test, dependency-audit, lighthouse, e2e, db-integration]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
