@@ -1,0 +1,82 @@
+# Post-deploy check for the Dokploy pull-mode release (ci.yml, job `release`).
+#
+# The release job creates a GitHub Deployment with task `dokploy:portfolio`. Dokploy picks the release up later (it polls
+# GitHub) and writes its verdict back as a status on that Deployment: `success` ("Deployed by Dokploy") once the digest is
+# running, `failure` when it refused or failed, for example "The run did not succeed, so Dokploy released nothing" when any
+# job of the CI run was red. Dokploy writes those statuses with its own credential, not this repository's GITHUB_TOKEN, so
+# they trigger this workflow; the release job's own statuses (GITHUB_TOKEN) do not.
+#
+# A failure or error status fails this run, so an undeployed main shows up as a red run instead of a green release job.
+# A success status is followed by a probe of the live site: /api/health must answer 200 with "status":"ok" and
+# "checks.db":"connected" from a container that started after the release was published (its uptime is shorter than the
+# time since the Deployment was created). Every other status (queued, in_progress) skips the job.
+#
+# It does not run on a schedule and holds no secret: it reads the event payload and the public health endpoint only.
+name: Post-deploy check
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify the production deploy
+    if: >-
+      github.event.deployment.task == 'dokploy:portfolio' &&
+      contains(fromJSON('["success","failure","error"]'), github.event.deployment_status.state)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Dokploy's verdict
+        env:
+          STATE: ${{ github.event.deployment_status.state }}
+          DESCRIPTION: ${{ github.event.deployment_status.description }}
+          SHA: ${{ github.event.deployment.sha }}
+        run: |
+          set -euo pipefail
+          echo "Dokploy reported '${STATE}' for ${SHA}: ${DESCRIPTION}"
+          if [ "${STATE}" != success ]; then
+            echo "::error::Dokploy did not deploy ${SHA}: ${DESCRIPTION}"
+            exit 1
+          fi
+
+      - name: Probe https://amindhou.com/api/health
+        env:
+          RELEASED_AT: ${{ github.event.deployment.created_at }}
+        run: |
+          set -euo pipefail
+          released="$(date -u -d "${RELEASED_AT}" +%s)"
+          # 20 tries, 15 s apart: Traefik can route to the old container for a short while after Dokploy reports success.
+          for attempt in $(seq 1 20); do
+            body="$(curl -sS --max-time 10 -H 'Cache-Control: no-cache' -w '\n%{http_code}' "https://amindhou.com/api/health?post-deploy=${GITHUB_RUN_ID}-${attempt}" || true)"
+            code="$(printf '%s\n' "${body}" | tail -n 1)"
+            json="$(printf '%s\n' "${body}" | sed '$d')"
+            since_release=$(( $(date -u +%s) - released ))
+            if [ "${code}" = 200 ]; then
+              # The ${...} below are JavaScript template literals, not shell expansions.
+              # shellcheck disable=SC2016
+              verdict="$(printf '%s' "${json}" | node -e '
+                const since = Number(process.argv[1]);
+                let h;
+                try { h = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch { console.log("the body is not JSON"); process.exit(0); }
+                if (h.status !== "ok") console.log(`status is ${h.status}`);
+                else if (h.checks?.db !== "connected") console.log(`db is ${h.checks?.db}`);
+                else if (typeof h.uptime !== "number") console.log("no uptime in the body");
+                else if (h.uptime > since + 30) console.log(`uptime ${h.uptime} s predates the release (${since} s ago): still the previous container`);
+                else console.log("ok");
+              ' "${since_release}")"
+            else
+              verdict="HTTP ${code}, body: ${json:0:200}"
+            fi
+            echo "attempt ${attempt}: ${verdict}"
+            if [ "${verdict}" = ok ]; then
+              echo "live: ${json}"
+              echo "Deployed and healthy: \`${json}\`" >> "${GITHUB_STEP_SUMMARY}"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::https://amindhou.com/api/health did not report a healthy fresh container after the release: ${verdict}"
+          exit 1
