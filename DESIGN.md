@@ -1575,6 +1575,17 @@ time_ms)` for `?seed=` and the daily board, `(time_ms, id)` for the unfiltered t
   guard that no first-load root statically imports `three`, born as Failover's lazy-boundary test. A third removed game is one more
   alternative in that regular expression. Do not turn the redirect into a 404 or 410: inbound links
   and the search index still point at these URLs.
+- **`/resume`, `/resume.pdf` and `/contact` redirect in `src/proxy.ts` (307).** A recruiter or
+  founder who read an application types or guesses these, and they answered 404. The first two
+  go to `/Amin_Dhouib_Resume.pdf` (a plain file in `public/`, the resume as sent with
+  applications; replace the file, keep the name), `/contact` goes to `/#contact`. They are
+  temporary redirects on purpose: the PDF's name or the section anchor may change, and a cached
+  permanent hop would outlive that. The mapping is `funnelRedirectTarget` in
+  `src/lib/funnel-routes.ts`; it runs after the removed-game check and before the slashless rule,
+  so a slash form is one hop. `.pdf` is not in the matcher's skipped extensions, so no matcher
+  entry is needed (pinned in `src/__tests__/proxy.test.ts`). The hero's Resume and Email buttons
+  are the visible half of the same funnel; the email is `profile.email`, the one address the site
+  already publishes.
 - **`/monitoring` bypasses `src/proxy.ts` on purpose.** Next buffers a request body in the proxy
   layer (`proxyClientMaxBodySize`, 10 MB) before the route handler runs, so with the proxy in
   front the Sentry tunnel's body deadlines could only fire after the upload had finished

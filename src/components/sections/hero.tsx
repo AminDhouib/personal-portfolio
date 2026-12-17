@@ -1,7 +1,9 @@
 "use client";
 
-import { ChevronDown, ArrowRight } from "lucide-react";
+import { ChevronDown, ArrowRight, FileText, Mail } from "lucide-react";
 import { BOOKING_URL } from "@/data/nav";
+import { CLIENT_ENGAGEMENTS, profile } from "@/data/profile";
+import { RESUME_FILE_PATH } from "@/lib/funnel-routes";
 import { HeroPhoto } from "./hero-photo";
 
 export function Hero() {
@@ -17,7 +19,7 @@ export function Hero() {
               Portfolio / {currentYear}
             </p>
 
-            <h1 className="mb-6 font-display" aria-label="Amin Dhouib">
+            <h1 className="mb-5 font-display" aria-label="Amin Dhouib">
               <span
                 aria-hidden="true"
                 className="block text-6xl leading-[0.9] font-black tracking-tighter sm:text-7xl md:text-6xl lg:text-8xl"
@@ -32,8 +34,51 @@ export function Hero() {
               </span>
             </h1>
 
+            {/* Role and proof, in the resume's own words (Summary, Founder & CEO bullet). */}
+            <p className="mb-6 max-w-md text-base leading-relaxed text-(--foreground) sm:text-lg">
+              Senior full-stack engineer specializing in AI/LLM-powered products. TypeScript, React,
+              Next.js, Python. Ottawa, remote (Eastern Time). Founder of Devino Solutions: $1M+ in
+              client project value delivered, {CLIENT_ENGAGEMENTS}+ client engagements.
+            </p>
+
+            {/* CTAs: the two a hiring manager reaches for (resume, email) sit beside Book a Call. */}
+            <div className="mb-8 flex flex-wrap gap-3 sm:gap-4">
+              <a
+                href={RESUME_FILE_PATH}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-lg bg-accent-green px-5 py-3 text-base font-semibold text-black hover:brightness-110 sm:px-6"
+              >
+                <FileText className="h-4 w-4" />
+                Resume
+              </a>
+              <a
+                href={`mailto:${profile.email}`}
+                className="inline-flex items-center gap-2 rounded-lg border border-(--border) px-5 py-3 text-base font-medium text-(--foreground) transition-colors hover:border-(--muted) sm:px-6"
+              >
+                <Mail className="h-4 w-4" />
+                Email
+              </a>
+              <a
+                href={BOOKING_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-lg border border-(--border) px-5 py-3 text-base font-medium text-(--foreground) transition-colors hover:border-(--muted) sm:px-6"
+              >
+                Book a Call
+                <ArrowRight className="h-4 w-4" />
+              </a>
+              <a
+                href="#work"
+                className="inline-flex items-center gap-2 rounded-lg px-3 py-3 text-base font-medium text-(--muted) transition-colors hover:text-(--foreground)"
+              >
+                Explore
+                <ChevronDown className="h-4 w-4" />
+              </a>
+            </div>
+
             {/* Role badges */}
-            <div className="mb-8 flex flex-wrap gap-4">
+            <div className="mb-6 flex flex-wrap gap-4">
               {[
                 { label: "Engineer", color: "var(--color-accent-green)" },
                 { label: "Founder", color: "var(--color-accent-blue)" },
@@ -46,30 +91,10 @@ export function Hero() {
               ))}
             </div>
 
-            <p className="mb-10 max-w-md text-lg leading-relaxed text-(--muted)">
+            <p className="max-w-md text-lg leading-relaxed text-(--muted)">
               &ldquo;I build apps people actually use &mdash; then self-host them on my home
               server.&rdquo;
             </p>
-
-            {/* CTAs */}
-            <div className="flex flex-wrap gap-4">
-              <a
-                href={BOOKING_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-lg bg-accent-green px-6 py-3 text-base font-semibold text-black hover:brightness-110"
-              >
-                Book a Call
-                <ArrowRight className="h-4 w-4" />
-              </a>
-              <a
-                href="#work"
-                className="inline-flex items-center gap-2 rounded-lg border border-(--border) px-6 py-3 text-base font-medium text-(--muted) transition-colors hover:border-(--muted) hover:text-(--foreground)"
-              >
-                Explore
-                <ChevronDown className="h-4 w-4" />
-              </a>
-            </div>
           </div>
 
           {/* Right: Profile photo — order-first so it appears above text on mobile */}

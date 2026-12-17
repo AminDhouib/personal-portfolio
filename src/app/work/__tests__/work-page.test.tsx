@@ -71,7 +71,7 @@ describe("/work/[slug] page", () => {
     expect(text.match(/monthly active users/g)).toHaveLength(1);
     expect(text).toContain("69.0K monthly active users");
     expect(text).not.toMatch(/5,000/);
-    expect(text).toContain("100,000+");
+    expect(text).not.toMatch(/100,000/);
   });
 
   it("renders client work with its client and no MAU block", async () => {

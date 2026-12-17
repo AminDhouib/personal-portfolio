@@ -72,8 +72,8 @@ export function ProofBar({ usersK }: { usersK: number }) {
       target: 1,
       prefix: "$",
       suffix: "M+",
-      label: "Revenue",
-      subtitle: "Generated for clients",
+      label: "Project value",
+      subtitle: "Delivered for clients through Devino",
       color: "var(--color-accent-green)",
     },
     {

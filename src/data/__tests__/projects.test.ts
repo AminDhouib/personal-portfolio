@@ -49,11 +49,11 @@ describe("projects data", () => {
     const unotes = projects.find((p) => p.slug === "unotes");
     if (!unotes) throw new Error("uNotes missing");
     const prose = [unotes.tagline, unotes.description, ...(unotes.story ?? [])].join(" ");
-    // The document count is 100,000+ everywhere (devino-landing-page's figure); the older
-    // 30,000+ and a prose "5,000+ monthly active users" are the stale values that once
-    // contradicted the live GA4 stat.
-    expect(prose).toMatch(/100,?000\+|100K\+/);
-    expect(prose).not.toMatch(/30,000|30K/);
+    // No document count in prose: the site's own uNotes screenshot says 30 000+ and an earlier
+    // card said 100,000+, and the true figure is the owner's call. A prose "5,000+ monthly active
+    // users" is the stale value that once contradicted the live GA4 stat.
+    expect(prose).not.toMatch(/\d[\d,. ]*K?\+? (?:user-uploaded |university )?(?:docs|documents)/i);
+    expect(prose).not.toMatch(/100,?000|100K|30,000|30K/);
     expect(prose).not.toMatch(/5,000/);
     expect(prose).not.toMatch(/monthly active/i);
   });
