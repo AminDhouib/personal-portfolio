@@ -2,12 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/env";
 import { isPosthogProxyPath, slashlessRedirectTarget } from "@/lib/posthog-proxy";
 import { planPosthogProxyForward, posthogUpstreamHeaders } from "@/lib/posthog-proxy-forward";
+import { funnelRedirectTarget } from "@/lib/funnel-routes";
 import { removedGameRedirectTarget } from "@/lib/removed-routes";
 
-// Next 16's renamed middleware (the file convention is `proxy`, Node runtime). It does three jobs.
+// Next 16's renamed middleware (the file convention is `proxy`, Node runtime). It does four jobs.
 // The first and last exist because next.config.ts sets `skipTrailingSlashRedirect: true`;
 // DESIGN.md's register entries "First-party PostHog path" and "Trailing slashes are redirected in
-// proxy.ts" say why. The middle one keeps the URLs of removed games from answering 404.
+// proxy.ts" say why. The middle two keep the URLs of removed games and the funnel short URLs (/resume, /contact) from answering 404.
 export function proxy(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
 
@@ -36,7 +37,15 @@ export function proxy(request: NextRequest): NextResponse {
     return NextResponse.redirect(new URL(removed, request.url), 308);
   }
 
-  // 3. Next's default trailing-slash redirect, which skipTrailingSlashRedirect switched off for
+  // 3. The funnel short URLs (src/lib/funnel-routes.ts): `/resume`, `/resume.pdf` and `/contact`
+  // answered 404 before. One temporary hop to the resume PDF or the contact section, with or
+  // without a trailing slash, so the slashless rule below never makes it two.
+  const funnel = funnelRedirectTarget(pathname);
+  if (funnel) {
+    return NextResponse.redirect(new URL(funnel, request.url), 307);
+  }
+
+  // 4. Next's default trailing-slash redirect, which skipTrailingSlashRedirect switched off for
   // the whole site. 308 to the slashless form, query kept, so a page never answers 200 on a
   // duplicate `/about/` URL. The target is resolved against the request's own URL (same scheme and
   // host the visitor used): a hand-built relative Location header makes the Next server throw

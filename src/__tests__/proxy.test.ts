@@ -6,7 +6,7 @@ import { config, proxy } from "@/proxy";
 import { POSTHOG_PROXY_PATH } from "@/lib/posthog-proxy";
 
 // src/proxy.ts is the Next 16 proxy (the renamed middleware). It does three jobs: first-party
-// PostHog forwarding, the permanent redirect for removed games' URLs, and the slashless redirect
+// PostHog forwarding, the permanent redirect for removed games' URLs, the funnel short URLs, and the slashless redirect
 // that skipTrailingSlashRedirect (next.config.ts) switched off globally. All are pinned here against real NextRequest/NextResponse objects.
 
 const ORIGIN = "https://amindhou.com";
@@ -222,6 +222,51 @@ describe("proxy: removed games", () => {
       expect(response.status).toBe(200);
     },
   );
+});
+
+describe("proxy: funnel short URLs", () => {
+  // /resume, /resume.pdf and /contact answered 404; each now takes one temporary hop.
+  it.each(["/resume", "/resume/", "/resume.pdf", "/resume.pdf/"])(
+    "redirects %s to the resume PDF in one temporary hop",
+    async (path) => {
+      const response = await proxy(request(path));
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toBe(`${ORIGIN}/Amin_Dhouib_Resume.pdf`);
+    },
+  );
+
+  it.each(["/contact", "/contact/"])(
+    "redirects %s to the contact section in one temporary hop",
+    async (path) => {
+      const response = await proxy(request(path));
+      expect(response.status).toBe(307);
+      expect(response.headers.get("location")).toBe(`${ORIGIN}/#contact`);
+    },
+  );
+
+  it.each(["/Amin_Dhouib_Resume.pdf", "/resumes", "/contact/us"])(
+    "does not redirect %s",
+    async (path) => {
+      const response = await proxy(request(path));
+      expect(response.headers.get("location")).toBeNull();
+    },
+  );
+
+  it("runs for /resume.pdf: the PDF extension is not one the matcher skips", () => {
+    const { getMiddlewareMatchers } = nextStaticInfo as unknown as {
+      getMiddlewareMatchers(
+        matcher: string[],
+        nextConfig: Record<string, never>,
+      ): Array<{ regexp: string }>;
+    };
+    const compiled = getMiddlewareMatchers(config.matcher, {}).map((m) => new RegExp(m.regexp));
+    for (const path of ["/resume", "/resume.pdf", "/contact"]) {
+      expect(
+        compiled.some((regexp) => regexp.test(path)),
+        path,
+      ).toBe(true);
+    }
+  });
 });
 
 describe("proxy: matcher", () => {

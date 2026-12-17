@@ -18,6 +18,18 @@ describe("Hero server HTML", () => {
     expect(html).toContain('src="/profile.png"');
   });
 
+  it("puts the role-and-proof line, a Resume button and an Email button in the server HTML", () => {
+    expect(html).toContain("Senior full-stack engineer specializing in AI/LLM-powered products");
+    expect(html).toMatch(/<a[^>]*href="\/Amin_Dhouib_Resume\.pdf"[^>]*>(?:(?!<\/a>)[\s\S])*Resume/);
+    expect(html).toMatch(/<a[^>]*href="mailto:hello@amindhou\.com"[^>]*>(?:(?!<\/a>)[\s\S])*Email/);
+    expect(html).toContain(">Book a Call");
+  });
+
+  it("states the client count from the one source, never a retired figure", () => {
+    expect(html.replaceAll("<!-- -->", "")).toContain("60+ client engagements");
+    expect(html).not.toMatch(/100\+ clients|50\+|200\+ projects|98%|Satisfied Clients/);
+  });
+
   it("has no inline style that hides or offsets any hero element", () => {
     const styles = [...html.matchAll(/\sstyle="([^"]*)"/g)].map((m) => m[1]);
     for (const style of styles) {

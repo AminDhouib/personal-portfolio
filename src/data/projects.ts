@@ -95,9 +95,9 @@ export const projects: readonly Project[] = Object.freeze([
   {
     slug: "unotes",
     name: "uNotes",
-    tagline: "100K+ docs shared by students",
+    tagline: "Free notes shared by students",
     description:
-      "Community-driven note-sharing platform with 100,000+ user-uploaded university docs. Free alternative to Chegg, CourseHero, StuDocu.",
+      "Community-driven note-sharing platform with user-uploaded university docs. Free alternative to Chegg, CourseHero, StuDocu.",
     heroImage: "/screenshots/unotes.webp",
     logo: "/logos/unotes.png",
     logoWidth: 727,
@@ -129,7 +129,7 @@ export const projects: readonly Project[] = Object.freeze([
     story: [
       "uNotes was born from a conversation with university students who were paying $30/month for CourseHero just to access past exams and lab reports. The content was created by students — it shouldn't be paywalled.",
       "I built a community platform where students can upload and download notes, exams, and assignments for free. The key insight was making it searchable by university, course code, and professor — not just generic file dumps.",
-      "uNotes now has 100,000+ documents from universities across Canada and the US, and is available on the App Store, Google Play, Microsoft Store, and web.",
+      "uNotes now has documents from universities across Canada and the US, and is available on the App Store, Google Play, Microsoft Store, and web.",
     ],
   },
   {
