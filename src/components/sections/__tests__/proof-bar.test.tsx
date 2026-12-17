@@ -21,6 +21,13 @@ describe("ProofBar server HTML", () => {
     expect(text).not.toContain("$ 0 M+");
     expect(text).not.toMatch(/(^|\s)0 \+/);
   });
+
+  it("calls the $1M+ client project value, never revenue or earnings", () => {
+    const text = serverText(renderToString(<ProofBar usersK={200} />));
+    expect(text).toContain("Project value");
+    expect(text).toContain("Delivered for clients through Devino");
+    expect(text).not.toMatch(/revenue|earnings/i);
+  });
 });
 
 describe("ProofBar on the client", () => {
