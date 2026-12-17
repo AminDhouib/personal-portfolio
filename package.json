@@ -41,7 +41,7 @@
     "next-themes": "^0.4.6",
     "pg": "^8.23.1",
     "posthog-js": "^1.438.13",
-    "posthog-node": "^5.56.2",
+    "posthog-node": "^6.9.2",
     "postprocessing": "^6.39.5",
     "react": "19.3.1",
     "react-dom": "19.3.1",
