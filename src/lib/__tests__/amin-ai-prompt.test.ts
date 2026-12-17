@@ -11,8 +11,10 @@ describe("buildAminAiSystemPrompt", () => {
   const prompt = buildAminAiSystemPrompt(GAMES);
 
   it("names every product from the projects data source", () => {
-    // The five products: Shorty, uNotes, Caramel, UpUp, GetItDone.
-    expect(projects).toHaveLength(5);
+    // The shipped products and client studies from the Devino case studies.
+    expect(projects.map((p) => p.name)).toEqual(
+      expect.arrayContaining(["Postify", "SuperBooks", "BioFlow", "DoDomain", "Bitbuy", "Syncara"]),
+    );
     for (const project of projects) {
       expect(prompt).toContain(project.name);
       expect(prompt).toContain(project.url);
@@ -46,7 +48,7 @@ describe("buildAminAiSystemPrompt", () => {
   it("preserves the rate and headline stats", () => {
     expect(prompt).toContain("$50-75");
     expect(prompt).toContain("$1M+");
-    expect(prompt).toContain("50+ clients");
+    expect(prompt).toContain("60+ client engagements");
     expect(prompt).toContain(`${formatUsersFloor(combinedMonthlyUsers())} monthly active users`);
     expect(prompt).toContain("5.0/5.0");
     expect(prompt).toContain("99.99%");

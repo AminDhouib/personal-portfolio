@@ -33,6 +33,15 @@ export const profile = Object.freeze({
   stack: ["Next.js", "TypeScript", "Python", "Django", "FastAPI", "Prisma", "Docker", "AWS"],
 });
 
+/**
+ * Client engagements, from the two marketplaces that publish the count: 55 Upwork contracts
+ * (100% Job Success) plus 7 Contra hires is 62, floored to 60. The one figure behind every
+ * client-count claim on the site (hero counter, experience bullet, reviews stats, Amin AI
+ * prompt), so they cannot drift apart. The older fifty-plus and hundred-plus counts had no
+ * source and must not return.
+ */
+export const CLIENT_ENGAGEMENTS = 60;
+
 // Profiles that belong to Amin but are not shown as icons in the site footer.
 const EXTRA_PROFILES = ["https://dev.to/amindhou"];
 

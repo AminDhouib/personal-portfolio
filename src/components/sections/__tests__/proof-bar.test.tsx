@@ -15,7 +15,7 @@ describe("ProofBar server HTML", () => {
   it("carries the real figures, not the count-up's starting zeros", () => {
     const text = serverText(renderToString(<ProofBar usersK={200} />));
     expect(text).toContain("$ 1 M+");
-    expect(text).toContain("50 +");
+    expect(text).toContain("60 +");
     expect(text).toContain("200 K+");
     expect(text).toContain("99.99 %");
     expect(text).not.toContain("$ 0 M+");
@@ -61,10 +61,10 @@ describe("ProofBar on the client", () => {
     // Out of view after hydration: the count-up has not started, so it reads 0.
     // framer-motion writes the reset on its next animation frame (before the
     // browser's next paint; jsdom runs that frame on a timer, hence waitFor).
-    const clients = screen.getByText("Clients").previousElementSibling;
+    const clients = screen.getByText("Engagements").previousElementSibling;
     await waitFor(() => expect(clients?.textContent).toBe("0+"));
 
     act(() => fireIntersect?.(true));
-    await waitFor(() => expect(clients?.textContent).toBe("50+"), { timeout: 4000 });
+    await waitFor(() => expect(clients?.textContent).toBe("60+"), { timeout: 4000 });
   });
 });
