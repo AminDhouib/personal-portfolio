@@ -139,9 +139,9 @@ export const superVoltorbFlipContent: GameContent = {
       href: "https://fontstruct.com/fontstructions/show/1182741",
     },
     {
-      label: "Music",
+      label: "Music and sound effects",
       detail:
-        "The background music and the round-cleared and round-lost jingles are the original recordings from Pokemon HeartGold and SoulSilver, the property of Nintendo, Creatures Inc. and GAME FREAK inc., used here in an unofficial, non-commercial fan recreation.",
+        "The background music, the round-cleared and round-lost jingles, the sound effects and the risk warning are the original recordings from Pokemon HeartGold and SoulSilver, the property of Nintendo, Creatures Inc. and GAME FREAK inc., used here in an unofficial, non-commercial fan recreation.",
     },
     {
       label: "Voltorb sprites",
@@ -150,9 +150,9 @@ export const superVoltorbFlipContent: GameContent = {
       href: "https://github.com/samualtnorman/voltorb-flip",
     },
     {
-      label: "Sound effects and other artwork",
+      label: "Other artwork",
       detail:
-        "Original: the sound effects and the risk warning are generated in your browser, and every other piece of art (the memo digits and marks, the coin and the sparkle, and the layout around the Voltorb) is drawn for this site.",
+        "Original: every other piece of art (the memo digits and marks, the coin and the sparkle, and the layout around the Voltorb) is drawn for this site.",
     },
   ],
 };

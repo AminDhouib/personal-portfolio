@@ -303,6 +303,17 @@ export function fireBullets(g: GameRefs, now: number, sounds: SoundManager) {
   sounds.play("laser");
 }
 
+// Live scale of an explosion `age` (0..1) through its life. The caller's spawn
+// scale is the size the burst starts near (0.5x) and grows to (2x), so a 0.12
+// muzzle flash stays a speck and a 0.9 boss burst stays big. The old curve
+// ignored the spawn scale and grew every burst to 2.9, which turned the muzzle
+// flash and coin sparkles into screen-filling rings (the renderer draws the
+// core sprite at 1.5x this, the ring at about 1x as its radius, the flash at 2x).
+export function explosionScale(baseScale: number, age: number): number {
+  const t = Math.min(1, Math.max(0, age));
+  return baseScale * (0.5 + 1.5 * t);
+}
+
 export function spawnExplosion(
   g: GameRefs,
   x: number,
@@ -322,7 +333,8 @@ export function spawnExplosion(
     z,
     startedAt: performance.now(),
     color,
-    scale,
+    baseScale: scale,
+    scale: explosionScale(scale, 0),
     opacity: 1,
     duration,
   });

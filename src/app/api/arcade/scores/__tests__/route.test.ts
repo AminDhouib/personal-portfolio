@@ -3,9 +3,6 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vite
 import { dailyText } from "@/components/game/typing-speed/engine/daily";
 import { makeJsonPostRequest, uniqueIp } from "@/test/api-route-helpers";
 import { createFakePool } from "@/test/fake-pg";
-import { record, type Recorded, SHORT } from "@/lib/arcade/__tests__/failover-fixtures";
-import { REPLAY_PER_CLIENT_LIMIT } from "@/lib/arcade/failover-gates";
-import { BOARD_S } from "@/components/game/failover/sim/__tests__/scripted";
 
 // Same shape as the legacy route test: the pool is the only thing replaced. Here it is an
 // in-memory emulation of the arcade statements (the store's, plus the legacy import the
@@ -440,6 +437,16 @@ describe("POST /api/arcade/scores", () => {
       ["string score", { score: "100" }],
       ["unknown game", { game: "not-a-game" }],
       ["a real game that is not in the arcade", { game: "password-game" }],
+      // Removed games (T-22786): their ids are unknown now, the same answer as any other.
+      ["a removed game (script-knight)", { game: "script-knight" }],
+      [
+        "a removed game (failover) with its old detail and a proof",
+        {
+          game: "failover",
+          detail: { day: 20261015, seconds: 60, ticks: 1200, actions: 3 },
+          proof: "0,8",
+        },
+      ],
       ["missing detail field", { detail: { seconds: 60, kills: 40 } }],
       ["extra detail key (region is not accepted)", { detail: { ...SS_DETAIL, region: 1 } }],
       ["non-integer detail value", { detail: { ...SS_DETAIL, seconds: 1.5 } }],
@@ -619,226 +626,6 @@ describe("POST /api/arcade/scores", () => {
     });
   });
 
-  describe("Script Knight daily floor", () => {
-    // The reference bot's winning log for 2026-10-15 (pinned in script-knight.test.ts).
-    const LOG = "1:h0h0h0h0h0w0w0w0s0h0h0h0h0w0w0w0w0";
-    const knight = (over: Record<string, unknown> = {}) => ({
-      game: "script-knight",
-      score: 118,
-      detail: { day: 20261015, turns: 17, hand: 0 },
-      proof: LOG,
-      ...over,
-    });
-
-    beforeEach(() => {
-      vi.setSystemTime(new Date("2026-10-15T12:00:00.000Z"));
-    });
-
-    it("accepts the replayed run and stores numbers only, never the log", async () => {
-      const { res, json } = await submit(knight());
-      expect(res.status).toBe(200);
-      expect(json.ok).toBe(true);
-      const inserts = emu.fake.queries.filter((q) => q.sql.startsWith("INSERT INTO arcade_scores"));
-      expect(inserts).toHaveLength(3);
-      for (const insert of inserts) {
-        expect(insert.params[4]).toBe(JSON.stringify({ day: 20261015, turns: 17, hand: 0 }));
-      }
-      expect(JSON.stringify(emu.fake.queries.map((q) => q.params))).not.toContain(LOG);
-    });
-
-    it("keeps the by-hand tag", async () => {
-      const { res } = await submit(knight({ detail: { day: 20261015, turns: 17, hand: 1 } }));
-      expect(res.status).toBe(200);
-      expect(emu.scores().map((s) => s.detail)).toContainEqual({
-        day: 20261015,
-        turns: 17,
-        hand: 1,
-      });
-    });
-
-    it("answers 400 when the proof is missing", async () => {
-      const { proof: _proof, ...withoutProof } = knight();
-      const { res, json } = await submit(withoutProof);
-      expect(res.status).toBe(400);
-      expect(json).toEqual({ error: "proof required" });
-    });
-
-    it("answers 422 with the replay's reason and writes nothing", async () => {
-      const { res, json } = await submit(knight({ score: 119 }));
-      expect(res.status).toBe(422);
-      expect(json).toEqual({ error: "implausible", reason: "score does not match the replay" });
-      expect(emu.scores()).toHaveLength(0);
-      expect(emu.players().size).toBe(0);
-    });
-
-    it("answers 422 for another day, and for a log that is not a log", async () => {
-      const day = await submit(knight({ detail: { day: 20261014, turns: 17, hand: 0 } }));
-      expect(day.res.status).toBe(422);
-      expect(day.json.reason).toBe("not today's floor");
-      const junk = await submit(knight({ proof: "x".repeat(12_000) }));
-      expect(junk.res.status).toBe(422);
-      expect(junk.json.reason).toBe("unreadable log");
-    });
-
-    it("lets a 200-turn log through the size guard", async () => {
-      const long = `1:${"r-".repeat(200)}`;
-      expect(long.length).toBe(402);
-      const { res, json } = await submit(knight({ proof: long }));
-      expect(res.status).toBe(422);
-      expect(json.reason).toBe("the run does not reach the stairs");
-    });
-  });
-
-  describe("Failover daily incident", () => {
-    const DAY_NUMBER = 20261015;
-    let run: Recorded;
-    const failover = (over: Record<string, unknown> = {}) => ({
-      game: "failover",
-      score: run.score,
-      detail: { day: DAY_NUMBER, seconds: run.seconds, ticks: run.ticks, actions: run.actions },
-      proof: run.proof,
-      ...over,
-    });
-
-    beforeAll(() => {
-      run = record("2026-10-15", SHORT);
-    });
-
-    beforeEach(async () => {
-      vi.setSystemTime(new Date("2026-10-15T12:00:00.000Z"));
-      (await reported()).mockClear();
-    });
-
-    it("accepts the replayed run and stores numbers only, never the proof", async () => {
-      const { res, json } = await submit(failover());
-      expect(res.status).toBe(200);
-      expect(json.ok).toBe(true);
-      const inserts = emu.fake.queries.filter((q) => q.sql.startsWith("INSERT INTO arcade_scores"));
-      expect(inserts).toHaveLength(3);
-      for (const insert of inserts) {
-        expect(insert.params[4]).toBe(
-          JSON.stringify({
-            day: DAY_NUMBER,
-            seconds: run.seconds,
-            ticks: run.ticks,
-            actions: run.actions,
-          }),
-        );
-      }
-      expect(JSON.stringify(emu.fake.queries.map((q) => q.params))).not.toContain(run.proof);
-      expect(await reported()).not.toHaveBeenCalled();
-    });
-
-    it("answers 400 when the proof is missing, and for a key the schema does not know", async () => {
-      const { proof: _proof, ...withoutProof } = failover();
-      const missing = await submit(withoutProof);
-      expect(missing.res.status).toBe(400);
-      expect(missing.json).toEqual({ error: "proof required" });
-      const extra = await submit(failover({ detail: { ...failover().detail, hand: 0 } }));
-      expect(extra.res.status).toBe(400);
-      expect(extra.json).toEqual({ error: "invalid detail" });
-    });
-
-    it("answers 422 for another day, and for a score no 900 s run reaches, writing nothing", async () => {
-      const day = await submit(failover({ detail: { ...failover().detail, day: 20261014 } }));
-      expect(day.res.status).toBe(422);
-      expect(day.json.reason).toBe("not today's run");
-      const high = await submit(failover({ score: 1_000_001 }));
-      expect(high.res.status).toBe(422);
-      expect(high.json.reason).toBe("score too high for the run");
-      expect(emu.scores()).toHaveLength(0);
-    });
-
-    it("answers 422 for a proof that is not one", async () => {
-      const { res, json } = await submit(failover({ proof: "not,a,proof" }));
-      expect(res.status).toBe(422);
-      expect(json.reason).toBe("unreadable proof");
-      expect(emu.scores()).toHaveLength(0);
-    });
-
-    it("accepts a score the replay disagrees with while the rollout switch is on, and reports it", async () => {
-      const { res } = await submit(failover({ score: run.score + 1 }));
-      expect(res.status).toBe(200);
-      expect(await reported()).toHaveBeenCalledTimes(1);
-      expect(await reported()).toHaveBeenCalledWith(
-        "arcade:failover-verify.shadow",
-        expect.objectContaining({
-          message: "failover replay disagrees: score does not match the replay",
-        }),
-      );
-    });
-  });
-
-  describe("Failover replay cost", () => {
-    const DAY_NUMBER = 20261015;
-    /** Honest runs that differ only in the tick the player retires on, so each is its own replay. */
-    const runs = (count: number) =>
-      Array.from({ length: count }, (_, i) =>
-        record("2026-10-15", [...BOARD_S, [400 + i * 20, { op: 8 }]]),
-      );
-    const failoverOf = (run: Recorded) =>
-      body({
-        game: "failover",
-        score: run.score,
-        detail: { day: DAY_NUMBER, seconds: run.seconds, ticks: run.ticks, actions: run.actions },
-        proof: run.proof,
-      });
-
-    beforeEach(() => {
-      vi.setSystemTime(new Date("2026-10-15T12:00:00.000Z"));
-    });
-
-    it("answers 429 with Retry-After once a client has had its replays, and writes nothing more", async () => {
-      const ip = uniqueIp();
-      const all = runs(REPLAY_PER_CLIENT_LIMIT + 1);
-      for (const run of all.slice(0, REPLAY_PER_CLIENT_LIMIT)) {
-        const res = await post(failoverOf(run), { ip });
-        expect(res.status).toBe(200);
-      }
-      const written = emu.scores().length;
-      const last = all[REPLAY_PER_CLIENT_LIMIT];
-      if (!last) throw new Error("fixture");
-      const res = await post(failoverOf(last), { ip });
-      expect(res.status).toBe(429);
-      expect(Number(res.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
-      expect(await res.json()).toEqual({
-        error: "too many requests",
-        reason: "too many replays, try again shortly",
-      });
-      expect(emu.scores()).toHaveLength(written);
-    });
-
-    it("does not count a refused proof it has already replayed against that cap", async () => {
-      const ip = uniqueIp();
-      const [run] = runs(1);
-      if (!run) throw new Error("fixture");
-      // A score far past the drift allowance: refused by the replay once, then from memory.
-      const wrong = failoverOf({ ...run, score: run.score + 5_000 });
-      for (let i = 0; i < REPLAY_PER_CLIENT_LIMIT + 3; i++) {
-        const res = await post(wrong, { ip });
-        expect(res.status).toBe(422);
-      }
-      expect((await post(failoverOf(run), { ip })).status).toBe(200);
-    });
-
-    it("refuses a hostile full-length claim with 422 and does not spend a replay on it", async () => {
-      const ip = uniqueIp();
-      const hostile = body({
-        game: "failover",
-        score: 9_000,
-        detail: { day: DAY_NUMBER, seconds: 900, ticks: 18_000, actions: 0 },
-        proof: "",
-      });
-      for (let i = 0; i < REPLAY_PER_CLIENT_LIMIT + 2; i++) {
-        const res = await post(hostile, { ip });
-        expect(res.status).toBe(422);
-      }
-      const [run] = runs(1);
-      if (!run) throw new Error("fixture");
-      expect((await post(failoverOf(run), { ip })).status).toBe(200);
-    });
-  });
-
   describe("guard chain", () => {
     it("rejects a cross-origin request with 403 before touching the database", async () => {
       const res = await post(body(), { origin: "https://evil.example" });
@@ -903,17 +690,19 @@ describe("submit contract (pins before the proof seam)", () => {
     expect(res.status).toBe(400);
   });
 
-  it("registers a verifier and a proof requirement for Script Knight and Failover and for no other game", async () => {
+  it("registers a verifier and a proof requirement for no game", async () => {
     const { ARCADE_GAMES } = await import("@/lib/arcade/games");
     for (const [slug, entry] of Object.entries(ARCADE_GAMES)) {
-      expect(Object.keys(entry), slug).toEqual(
-        slug === "failover"
-          ? ["detailSchema", "requiresProof", "verify", "verifyBudgetMs"]
-          : slug === "script-knight"
-            ? ["detailSchema", "requiresProof", "verify"]
-            : ["detailSchema"],
-      );
+      expect(Object.keys(entry), slug).toEqual(["detailSchema"]);
     }
+  });
+
+  it("does not register the removed games (T-22786)", async () => {
+    const { ARCADE_GAMES, ARCADE_GAME_SLUGS } = await import("@/lib/arcade/games");
+    expect(Object.keys(ARCADE_GAMES)).not.toContain("script-knight");
+    expect(Object.keys(ARCADE_GAMES)).not.toContain("failover");
+    expect([...ARCADE_GAME_SLUGS]).not.toContain("script-knight");
+    expect([...ARCADE_GAME_SLUGS]).not.toContain("failover");
   });
 });
 

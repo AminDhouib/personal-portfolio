@@ -2,10 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/env";
 import { isPosthogProxyPath, slashlessRedirectTarget } from "@/lib/posthog-proxy";
 import { planPosthogProxyForward, posthogUpstreamHeaders } from "@/lib/posthog-proxy-forward";
+import { removedGameRedirectTarget } from "@/lib/removed-routes";
 
-// Next 16's renamed middleware (the file convention is `proxy`, Node runtime). It does two jobs,
-// both because next.config.ts sets `skipTrailingSlashRedirect: true`; DESIGN.md's register
-// entries "First-party PostHog path" and "Trailing slashes are redirected in proxy.ts" say why.
+// Next 16's renamed middleware (the file convention is `proxy`, Node runtime). It does three jobs.
+// The first and last exist because next.config.ts sets `skipTrailingSlashRedirect: true`;
+// DESIGN.md's register entries "First-party PostHog path" and "Trailing slashes are redirected in
+// proxy.ts" say why. The middle one keeps the URLs of removed games from answering 404.
 export function proxy(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
 
@@ -27,7 +29,14 @@ export function proxy(request: NextRequest): NextResponse {
       : NextResponse.next({ request: { headers } });
   }
 
-  // 2. Next's default trailing-slash redirect, which skipTrailingSlashRedirect switched off for
+  // 2. A removed game's URL (src/lib/removed-routes.ts): one permanent hop to the games hub, with
+  // or without a trailing slash, so the slash redirect below never makes it two.
+  const removed = removedGameRedirectTarget(pathname);
+  if (removed) {
+    return NextResponse.redirect(new URL(removed, request.url), 308);
+  }
+
+  // 3. Next's default trailing-slash redirect, which skipTrailingSlashRedirect switched off for
   // the whole site. 308 to the slashless form, query kept, so a page never answers 200 on a
   // duplicate `/about/` URL. The target is resolved against the request's own URL (same scheme and
   // host the visitor used): a hand-built relative Location header makes the Next server throw
@@ -55,7 +64,14 @@ export const config = {
   // the slashless 308, is only wanted for the slash form). So only an /api path that does NOT end
   // in a slash skips it: `/api/leads/` still runs and still gets its 308, and a bare `/api` or a
   // lookalike (`/apix`) is unaffected.
+  // The last two entries are the removed games' route trees (src/lib/removed-routes.ts). The first
+  // pattern skips any path ending in a static-file extension, which would let
+  // `/games/failover/opengraph-image.png` (the old share image) fall through to a 404; these
+  // entries match the whole tree whatever it ends in. They match nothing else, so no other path
+  // changes behavior. Keep them in step with REMOVED_GAME_PATH.
   matcher: [
     "/((?!_next/static|_next/image|monitoring$|api/.*[^/]$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|css|js|woff2?|map|webmanifest)$).*)",
+    "/games/failover/:path*",
+    "/games/script-knight/:path*",
   ],
 };

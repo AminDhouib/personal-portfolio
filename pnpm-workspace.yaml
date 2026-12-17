@@ -7,9 +7,21 @@ ignoredBuiltDependencies:
 # one. Drop an entry once the parent ships the fix itself (pnpm audit without the entry
 # stays clean).
 overrides:
-  # GHSA-cg2g-xh64-v4q7 (critical), GHSA-mrv2-3pqr-j5jr (high). DOMPurify <=3.4.16 (transitive,
-  # the lock resolved 3.4.16); 3.4.17 is the first fixed release, same major.
-  "dompurify@<3.4.17": "^3.4.17"
+  # GHSA-cg2g-xh64-v4q7 (critical), GHSA-mrv2-3pqr-j5jr (high), GHSA-hrxw-jjj6-2g2j (high,
+  # SAFE_FOR_TEMPLATES bypass). DOMPurify <=3.4.17 (transitive: mermaid and posthog-js; the lock
+  # resolved 3.4.17); 3.5.0 is the first release fixed for all three, same major.
+  "dompurify@<3.5.0": "^3.5.0"
+  # GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f (high): Windows
+  # command and argument injection. cross-spawn 7.0.6 (the lock resolved it) comes in through
+  # eslint (dev) and @modelcontextprotocol/sdk (prod, via @copilotkit/runtime), both ^7.0.x;
+  # 7.1.1 is the first fixed release, same major.
+  "cross-spawn@>=7.0.0 <7.1.1": "^7.1.1"
+  # GHSA-37g9-w4hg-h9qr (high): memory exhaustion by unbounded automatic pong responses. ws
+  # 8.22.0 (prod: @copilotkit/runtime, @slack/socket-mode, openai, langsmith) and ws 7.5.13
+  # (dev: lighthouse 12.6.1, the latest in its line); 8.23.0 and 7.5.14 are the first fixed
+  # releases, same major each.
+  "ws@>=8.0.0 <8.23.0": "^8.23.0"
+  "ws@>=7.0.0 <7.5.14": "^7.5.14"
   # GHSA-rxp7-6hxx-x8q5 (moderate). ip-address 10.7.3 via express-rate-limit (prod, through
   # @copilotkit/runtime > @modelcontextprotocol/sdk) and socks (dev, @lhci/cli); 10.7.4 is the
   # first fixed release, same major.

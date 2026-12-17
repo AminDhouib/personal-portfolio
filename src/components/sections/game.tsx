@@ -53,15 +53,7 @@ function ShooterWhenNear() {
   return <div ref={ref}>{near ? <SpaceShooterGame /> : <ShooterPlaceholder />}</div>;
 }
 
-// Script Knight and Failover are here for crawl discovery: on 2026-10-15 Search Console had never
-// fetched either URL, and the home page (position 4, the site's strongest) is the best place to
-// link them from. Every card is one plain anchor to /games/<slug>.
-const FEATURED_BELOW_SHOOTER = [
-  "super-voltorb-flip",
-  "hextris",
-  "script-knight",
-  "failover",
-] as const;
+const FEATURED_BELOW_SHOOTER = ["super-voltorb-flip", "hextris"] as const;
 
 export function Game() {
   return (

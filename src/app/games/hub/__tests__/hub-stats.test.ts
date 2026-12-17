@@ -1,13 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACHIEVEMENTS } from "@/components/game/achievements";
-import { parseStats as parseFailoverStats } from "@/components/game/failover/stats";
-import { TOWER_IDS } from "@/components/game/script-knight/engine/towers";
-import {
-  FLOORS_PER_TOWER,
-  PROGRESS_KEY,
-  parseProgress as parseKnightProgress,
-} from "@/components/game/script-knight/progress";
-import { STATS_KEY, parseStats as parseKnightStats } from "@/components/game/script-knight/stats";
 import {
   MAX_LEVEL,
   MAX_TOTAL_SCORE,
@@ -17,12 +9,8 @@ import {
   ACHIEVEMENT_TOTAL,
   HUB_STAT_KEYS,
   buildDeviceStats,
-  KNIGHT_FLOOR_TOTAL,
   hasAnyStats,
-  parseFailoverBest,
   parseHextrisBest,
-  parseKnightBestDaily,
-  parseKnightFloors,
   parseOrbitalProfile,
   parseScoreString,
   parseTowerStats,
@@ -43,9 +31,6 @@ function raw(values: Partial<Record<Key, string>> = {}): RawStats {
     "svf:progress": values["svf:progress"] ?? null,
     "typing-high-score": values["typing-high-score"] ?? null,
     "tower:stats": values["tower:stats"] ?? null,
-    "knight:progress": values["knight:progress"] ?? null,
-    "knight:stats": values["knight:stats"] ?? null,
-    "failover:stats": values["failover:stats"] ?? null,
   };
 }
 
@@ -58,8 +43,6 @@ const EMPTY = {
   typingBest: null,
   towerDaily: null,
   towerFree: null,
-  knight: null,
-  failover: null,
 };
 
 const SEEDED = raw({
@@ -78,13 +61,10 @@ function seed(values: Partial<Record<Key, string>>) {
 }
 
 describe("HUB_STAT_KEYS", () => {
-  it("is exactly the nine keys the hub may read", () => {
+  it("is exactly the six keys the hub may read", () => {
     expect([...HUB_STAT_KEYS].sort()).toEqual(
       [
-        "failover:stats",
         "hextris_highscores",
-        "knight:progress",
-        "knight:stats",
         "orbital-dodge-profile",
         "space-shooter-hs",
         "svf:progress",
@@ -256,8 +236,6 @@ describe("buildDeviceStats and hasAnyStats", () => {
       typingBest: 87,
       towerDaily: null,
       towerFree: null,
-      knight: null,
-      failover: null,
     });
     expect(hasAnyStats(stats)).toBe(true);
   });
@@ -282,7 +260,7 @@ describe("buildDeviceStats and hasAnyStats", () => {
 });
 
 describe("statChips", () => {
-  it("is seven placeholder chips before the browser has been read", () => {
+  it("is five placeholder chips before the browser has been read", () => {
     const chips = statChips(null);
     expect(chips.map((chip) => chip.slug)).toEqual([
       "space-shooter",
@@ -290,8 +268,6 @@ describe("statChips", () => {
       "super-voltorb-flip",
       "typing-speed",
       "tower-stacker",
-      "script-knight",
-      "failover",
     ]);
     for (const chip of chips) {
       expect(chip.value).toBeNull();
@@ -302,8 +278,6 @@ describe("statChips", () => {
       "Best on this device",
       "Saved progress",
       "Best on this device",
-      "Best on this device",
-      "Floors cleared",
       "Best on this device",
     ]);
   });
@@ -341,20 +315,6 @@ describe("statChips", () => {
       {
         slug: "tower-stacker",
         title: "Tower Stacker",
-        label: "Best on this device",
-        value: null,
-        detail: "",
-      },
-      {
-        slug: "script-knight",
-        title: "Script Knight",
-        label: "Floors cleared",
-        value: null,
-        detail: "",
-      },
-      {
-        slug: "failover",
-        title: "Failover",
         label: "Best on this device",
         value: null,
         detail: "",
@@ -412,7 +372,7 @@ describe("readDeviceStatsSnapshot", () => {
     expect(second.orbitalBest).toBe(200);
   });
 
-  it("reads only the nine hub keys and never writes", () => {
+  it("reads only the six hub keys and never writes", () => {
     seed({ "space-shooter-hs": "100" });
     localStorage.setItem("walletCoins", "999");
     localStorage.setItem("arcade:player:v1", "{}");
@@ -483,334 +443,5 @@ describe("parseTowerStats", () => {
     const chip = statChips(readDeviceStatsSnapshot()).find((c) => c.slug === "tower-stacker");
     expect(chip?.value).toBe("480");
     expect(chip?.detail).toBe("Daily 480, free 320");
-  });
-});
-
-describe("parseKnightFloors", () => {
-  const best = (score = 120) => ({ score, grade: 3, turns: 40 });
-  const progress = (towers: Record<string, unknown>, v: unknown = 1) =>
-    JSON.stringify({ v, towers, at: { tower: "narrow-path", level: 1, epic: false } });
-
-  it("reads the game's own keys and its tower and floor counts", () => {
-    expect(HUB_STAT_KEYS).toContain(PROGRESS_KEY);
-    expect(HUB_STAT_KEYS).toContain(STATS_KEY);
-    expect(KNIGHT_FLOOR_TOTAL).toBe(TOWER_IDS.length * FLOORS_PER_TOWER);
-    // Every floor of every tower the game has, cleared, is the hub's whole total.
-    const floors = Array.from({ length: FLOORS_PER_TOWER }, (_, i) => [String(i + 1), best()]);
-    const towers = Object.fromEntries(
-      TOWER_IDS.map((id) => [id, { reached: FLOORS_PER_TOWER, best: Object.fromEntries(floors) }]),
-    );
-    expect(parseKnightFloors(progress(towers))).toBe(KNIGHT_FLOOR_TOTAL);
-  });
-
-  it("counts the cleared floors of both towers", () => {
-    expect(
-      parseKnightFloors(
-        progress({
-          "narrow-path": { reached: 4, best: { "1": best(), "2": best(), "3": best() } },
-          "powder-keep": { reached: 2, best: { "1": best() } },
-        }),
-      ),
-    ).toBe(4);
-  });
-
-  it("is zero for a fresh record, and null for nothing readable", () => {
-    expect(parseKnightFloors(progress({}))).toBe(0);
-    expect(parseKnightFloors(null)).toBeNull();
-    expect(parseKnightFloors("not json")).toBeNull();
-    expect(parseKnightFloors("[]")).toBeNull();
-    expect(parseKnightFloors(progress({ "narrow-path": { best: { "1": best() } } }, 2))).toBeNull();
-  });
-
-  it("skips a malformed floor and a floor outside 1..9", () => {
-    const text = progress({
-      "narrow-path": {
-        best: {
-          "1": best(),
-          "0": best(),
-          "10": best(),
-          x: best(),
-          "2": { score: -1, grade: 1, turns: 5 },
-          "3": { score: 5, grade: 1, turns: 0 },
-          "4": { score: 5, grade: 1, turns: 201 },
-          "5": { score: "5", grade: 1, turns: 5 },
-          "6": "nope",
-        },
-      },
-    });
-    expect(parseKnightFloors(text)).toBe(1);
-  });
-
-  it("treats corrupt JSON as empty, quietly", () => {
-    const report = vi.spyOn(globalThis, "reportError");
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(parseKnightFloors("{oops")).toBeNull();
-    expect(report).not.toHaveBeenCalled();
-    expect(consoleError).not.toHaveBeenCalled();
-    report.mockRestore();
-    consoleError.mockRestore();
-  });
-
-  describe("parity with the game's own parseProgress", () => {
-    const CASES: unknown[] = [
-      { v: 1, towers: {}, at: {} },
-      { v: 1, towers: { "narrow-path": { best: { "1": best(), "9": best() } } } },
-      { v: 1, towers: { "narrow-path": { best: { "1": best() } }, "powder-keep": 5 } },
-      { v: 1, towers: { "powder-keep": { best: { "3": best(), "4": { score: 1 } } } } },
-      { v: 1, towers: { "narrow-path": { best: [best()] } } },
-      { v: 1, towers: { "narrow-path": { best: [best(), best()] } } },
-      { v: 1, towers: { "narrow-path": { best: [best(), "nope"] } } },
-      { v: 1, towers: { "narrow-path": { best: { "1": best(), "2": null } } } },
-      { v: 1, towers: { "narrow-path": { best: { "1": [best()] } } } },
-      { v: 1, towers: { "narrow-path": null, "powder-keep": { best: { "1": best() } } } },
-      { v: 1, towers: { "narrow-path": { best: null } } },
-      { v: 1, towers: [] },
-      { v: 1, towers: null },
-      { v: 1 },
-      { v: 1, towers: { "narrow-path": { best: { "1": { score: 1.9, grade: 0, turns: 200 } } } } },
-      { v: 1, towers: { "narrow-path": { best: { "1": { score: 1, grade: -1, turns: 5 } } } } },
-      { v: 1, towers: { "narrow-path": { best: { "1": { score: 1, grade: 1, turns: 5.5 } } } } },
-    ];
-
-    it("agrees that a foreign version holds no floors", () => {
-      const value = { v: 2, towers: { "narrow-path": { best: { "1": best() } } } };
-      const game = parseKnightProgress(value);
-      expect(Object.values(game.towers).map((tower) => Object.keys(tower.best))).toEqual([[], []]);
-      expect(parseKnightFloors(JSON.stringify(value))).toBeNull();
-    });
-
-    it("agrees on a score too large to be finite", () => {
-      const entry = '{"score":1e999,"grade":1,"turns":5}';
-      const text = `{"v":1,"towers":{"narrow-path":{"best":{"1":${entry}}}}}`;
-      const game = parseKnightProgress(JSON.parse(text));
-      expect(game.towers["narrow-path"].best).toEqual({});
-      expect(parseKnightFloors(text)).toBe(0);
-    });
-
-    for (const value of CASES) {
-      it(`agrees on ${JSON.stringify(value)}`, () => {
-        const game = parseKnightProgress(value);
-        const expected = Object.values(game.towers).reduce(
-          (sum, tower) => sum + Object.keys(tower.best).length,
-          0,
-        );
-        expect(parseKnightFloors(JSON.stringify(value))).toBe(expected);
-      });
-    }
-  });
-});
-
-describe("parseKnightBestDaily", () => {
-  const stats = (over: Record<string, unknown>) => JSON.stringify({ v: 1, ...over });
-
-  it("reads the best daily score", () => {
-    expect(parseKnightBestDaily(stats({ bestDaily: { day: "2026-10-16", score: 1250 } }))).toBe(
-      1250,
-    );
-  });
-
-  it("is null for no best, a zero best and nothing readable", () => {
-    expect(parseKnightBestDaily(stats({ bestDaily: null }))).toBeNull();
-    expect(parseKnightBestDaily(stats({ bestDaily: { day: "2026-10-16", score: 0 } }))).toBeNull();
-    expect(parseKnightBestDaily(null)).toBeNull();
-    expect(parseKnightBestDaily("not json")).toBeNull();
-    expect(parseKnightBestDaily("[]")).toBeNull();
-    expect(
-      parseKnightBestDaily(JSON.stringify({ v: 2, bestDaily: { day: "2026-10-16", score: 9 } })),
-    ).toBeNull();
-  });
-
-  it("clamps to the arcade cap and rejects a bad day or score", () => {
-    expect(
-      parseKnightBestDaily(stats({ bestDaily: { day: "2026-10-16", score: 99_999_999_999 } })),
-    ).toBe(10_000_000);
-    for (const bestDaily of [
-      { day: "yesterday", score: 5 },
-      { day: "2026-10-16", score: "5" },
-      { day: "2026-10-16", score: -5 },
-      { day: "2026-10-16" },
-      "5",
-    ]) {
-      expect(parseKnightBestDaily(stats({ bestDaily })), JSON.stringify(bestDaily)).toBeNull();
-    }
-  });
-
-  describe("parity with the game's own parseStats", () => {
-    const CASES: unknown[] = [
-      { v: 1, bestDaily: { day: "2026-10-16", score: 1250 } },
-      { v: 1, bestDaily: { day: "2026-10-16", score: 1250.9 } },
-      { v: 1, bestDaily: { day: "2026-10-16", score: 0 } },
-      { v: 1, bestDaily: { day: "2026-10-16", score: -1 } },
-      { v: 1, bestDaily: { day: "16/10/2026", score: 5 } },
-      { v: 1, bestDaily: null },
-      { v: 1 },
-      { v: 2, bestDaily: { day: "2026-10-16", score: 5 } },
-      { bestDaily: { day: "2026-10-16", score: 5 } },
-    ];
-
-    for (const value of CASES) {
-      it(`agrees on ${JSON.stringify(value)}`, () => {
-        const score = parseKnightStats(value).bestDaily?.score ?? 0;
-        expect(parseKnightBestDaily(JSON.stringify(value))).toBe(score > 0 ? score : null);
-      });
-    }
-  });
-});
-
-describe("the Script Knight chip", () => {
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  const knightChip = () =>
-    statChips(readDeviceStatsSnapshot()).find((c) => c.slug === "script-knight");
-  const best = { score: 90, grade: 2, turns: 12 };
-
-  it("shows floors cleared of the eighteen, with the best daily score under it", () => {
-    seed({
-      "knight:progress": JSON.stringify({
-        v: 1,
-        towers: { "narrow-path": { best: { "1": best, "2": best } } },
-      }),
-      "knight:stats": JSON.stringify({ v: 1, bestDaily: { day: "2026-10-16", score: 1250 } }),
-    });
-    expect(knightChip()).toMatchObject({
-      label: "Floors cleared",
-      value: "2 of 18",
-      detail: "Best daily 1,250",
-    });
-  });
-
-  it("reads one cleared floor and leaves the detail blank without a daily", () => {
-    seed({
-      "knight:progress": JSON.stringify({
-        v: 1,
-        towers: { "narrow-path": { best: { "1": best } } },
-      }),
-    });
-    expect(knightChip()).toMatchObject({ value: "1 of 18", detail: "" });
-  });
-
-  it("counts a daily score alone as stats, with no floors cleared yet", () => {
-    seed({
-      "knight:stats": JSON.stringify({ v: 1, bestDaily: { day: "2026-10-16", score: 40 } }),
-    });
-    const stats = readDeviceStatsSnapshot();
-    expect(hasAnyStats(stats)).toBe(true);
-    expect(knightChip()).toMatchObject({ value: "0 of 18", detail: "Best daily 40" });
-  });
-
-  it("shows nothing for a fresh progress record or a foreign version", () => {
-    seed({
-      "knight:progress": JSON.stringify({ v: 1, towers: {} }),
-      "knight:stats": JSON.stringify({ v: 2, bestDaily: { day: "2026-10-16", score: 40 } }),
-    });
-    expect(hasAnyStats(readDeviceStatsSnapshot())).toBe(false);
-    expect(knightChip()?.value).toBeNull();
-  });
-});
-
-describe("parseFailoverBest", () => {
-  const record = (extra: Record<string, unknown> = {}) =>
-    JSON.stringify({
-      v: 1,
-      bestSeconds: 342,
-      bestScore: 8420,
-      runs: 7,
-      lastDailyDay: "2026-10-09",
-      ...extra,
-    });
-
-  it("reads the best score and the best survival time", () => {
-    expect(parseFailoverBest(record())).toEqual({ score: 8420, seconds: 342 });
-  });
-
-  it("ignores extra fields, and rejects a record the game would reject", () => {
-    expect(parseFailoverBest(record({ extra: true }))).toEqual({ score: 8420, seconds: 342 });
-    const noDay = JSON.stringify({ v: 1, bestSeconds: 61, bestScore: 900, runs: 2 });
-    expect(parseFailoverBest(noDay)).toBeNull();
-  });
-
-  it("is null for a zero best and for nothing readable", () => {
-    expect(parseFailoverBest(record({ bestScore: 0, bestSeconds: 0, runs: 0 }))).toBeNull();
-    expect(parseFailoverBest(null)).toBeNull();
-    expect(parseFailoverBest("not json")).toBeNull();
-    expect(parseFailoverBest("[]")).toBeNull();
-    expect(parseFailoverBest(record({ v: 2 }))).toBeNull();
-  });
-
-  it("clamps to the arcade cap", () => {
-    expect(parseFailoverBest(record({ bestScore: 99_999_999_999 }))).toEqual({
-      score: 10_000_000,
-      seconds: 342,
-    });
-  });
-
-  describe("parity with the game's own parseStats", () => {
-    const base = { v: 1, bestSeconds: 342, bestScore: 8420, runs: 7, lastDailyDay: "2026-10-09" };
-    const CASES: unknown[] = [
-      base,
-      { ...base, lastDailyDay: null },
-      { ...base, bestScore: 0 },
-      { ...base, bestScore: -1 },
-      { ...base, bestSeconds: -1 },
-      { ...base, runs: -1 },
-      { ...base, bestScore: 1.5 },
-      { ...base, bestSeconds: "342" },
-      { ...base, runs: Infinity },
-      { ...base, lastDailyDay: "yesterday" },
-      { ...base, lastDailyDay: "x2026-10-09" },
-      { ...base, lastDailyDay: "2026-10-09x" },
-      { ...base, lastDailyDay: undefined },
-      { ...base, v: 2 },
-      { ...base, v: "1" },
-      { ...base, extra: true },
-      [base],
-      null,
-    ];
-
-    for (const value of CASES) {
-      it(`agrees on ${JSON.stringify(value)}`, () => {
-        const game = parseFailoverStats(value);
-        const expected =
-          game !== null && game.bestScore > 0
-            ? { score: game.bestScore, seconds: game.bestSeconds }
-            : null;
-        expect(parseFailoverBest(JSON.stringify(value))).toEqual(expected);
-      });
-    }
-  });
-});
-
-describe("the Failover chip", () => {
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  const failoverChip = () =>
-    statChips(readDeviceStatsSnapshot()).find((c) => c.slug === "failover");
-
-  it("shows the best score with the survival time under it", () => {
-    seed({
-      "failover:stats": JSON.stringify({
-        v: 1,
-        bestSeconds: 342,
-        bestScore: 8420,
-        runs: 7,
-        lastDailyDay: null,
-      }),
-    });
-    expect(hasAnyStats(readDeviceStatsSnapshot())).toBe(true);
-    expect(failoverChip()).toMatchObject({
-      label: "Best on this device",
-      value: "8,420",
-      detail: "Survived 5:42",
-    });
-  });
-
-  it("shows nothing for a foreign version", () => {
-    seed({ "failover:stats": JSON.stringify({ v: 2, bestSeconds: 1, bestScore: 10, runs: 1 }) });
-    expect(hasAnyStats(readDeviceStatsSnapshot())).toBe(false);
-    expect(failoverChip()?.value).toBeNull();
   });
 });

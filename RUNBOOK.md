@@ -88,56 +88,61 @@ access — it is not exposed through the Dokploy API surface available to agents
 
 ### Deploy
 
-**Push to `main` is not the same as deployed.** Dokploy's built-in GitHub `autoDeploy` webhook
-cannot work here — the Dokploy panel is reachable only over Tailscale, and GitHub's servers
-can't reach into the tailnet to deliver a webhook. `.github/workflows/ci.yml`'s `deploy` job
-works around this by joining the tailnet itself (via `tailscale/github-action`, OAuth client
-tagged `tag:ci`) and calling the Dokploy API from inside it — but only when four repository
-secrets are all set: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`, `DOKPLOY_URL`, `DOKPLOY_TOKEN`. If
-any are missing, the job prints `deploy skipped: secrets not configured` and exits **green** —
-CI passing does not mean the site shipped.
+**A merge to `main` deploys production, but only when the whole CI run is green.** Since the
+Dokploy pull-mode cutover (PRs #217 and #221) nothing calls the Dokploy API from GitHub: the
+workflow holds no Dokploy address and no key, and the old Tailscale `deploy` job and its four
+secrets are gone. The path, all in `.github/workflows/ci.yml` on a push to `main`:
+
+1. The gate jobs (`lint-and-test`, `dependency-audit`, `lighthouse`, `e2e`, `db-integration`)
+   must pass.
+2. `image` builds the Dockerfile once, pushes `ghcr.io/amindhouib/personal-portfolio/app` by
+   digest (tag `main-<12 hex of the sha>`), and checks that GHCR serves that digest anonymously
+   (the package is public; Dokploy pulls without a credential).
+3. `release` (environment `production`, branch policy `main`) runs
+   `DevinoSolutions/dokploy-release` v2.0.0 with `delivery: pull`. It waits until the digest is
+   anonymously readable, prints the release manifest in its log (`upload-artifact: "false"`), and
+   creates a GitHub Deployment with task `dokploy:portfolio` as the wake-up record.
+4. Dokploy polls GitHub (outbound only), checks the release against the run, and deploys the
+   digest into the compose it stores for the service (`deploy/dokploy-compose.yml`, stored by
+   hand; a release moves only the app image digest). It writes its verdict back as statuses on
+   that Deployment: `in_progress` "Dokploy accepted the deployment", then `success` "Deployed by
+   Dokploy" (environment URL `https://amindhou.com`) or `failure` with a reason. Because it polls,
+   the gap between the release job and the deploy varies from under a minute to many minutes.
+
+**Dokploy refuses a release from a run that did not succeed as a whole.** On 2026-12-10 the
+`dependency-audit` job of the run for `60bb632d` failed on new advisories; `image` and `release`
+still went green (the audit was not in their `needs`), and Dokploy then marked the Deployment
+`failure`: "The run did not succeed, so Dokploy released nothing". A green `release` job is
+therefore not proof of a deploy; the Deployment status is.
 
 **The deploy target is the compose service**, id `hnV_k4WYHOmodXzsvQeDk` ("Portfolio Compose":
-the `app` + `db` stack from `compose.yml`). An older standalone Dokploy _application_,
-`9ZeLiZVLfBtm0OwzIWBxI`, still exists in the panel but is orphaned — no domain attached and a
-trimmed env block, so deploying it builds fine and then crashes on the boot env gate. Never target
-it; it is flagged for deletion.
+the `app` + `db` stack). An older standalone Dokploy _application_, `9ZeLiZVLfBtm0OwzIWBxI`,
+still exists in the panel but is orphaned — no domain attached and a trimmed env block, so
+deploying it builds fine and then crashes on the boot env gate. Never target it; it is flagged
+for deletion.
 
-**Standing procedure — manual deploy:**
+**Verify a deploy:**
 
-1. Trigger it: the compose service's "Deploy" button in the Dokploy panel, or from a machine on
-   the tailnet (this is exactly what CI's `deploy` job runs):
+1. Read Dokploy's verdict for the commit (`<sha>` is the full merge commit):
    ```bash
-   curl -sf -X POST "$DOKPLOY_URL/api/compose.deploy" \
-     -H "x-api-key: $DOKPLOY_TOKEN" \
-     -H "Content-Type: application/json" \
-     -d '{"composeId":"hnV_k4WYHOmodXzsvQeDk"}'
+   gh api "repos/AminDhouib/personal-portfolio/deployments?task=dokploy:portfolio&sha=<sha>" --jq '.[0].id'
+   gh api repos/AminDhouib/personal-portfolio/deployments/<id>/statuses --jq '.[] | [.state, .created_at, .description] | @tsv'
    ```
-   The reply is "Deployment queued" — queued, not built, not live.
-2. Wait for it to start. The build queue is shared across every project on the server with
-   limited concurrency, so a queued job can sit for 30–45 minutes behind another project's batch
-   (Dependabot PR builds and the like), and it does not appear in the compose's deployment list
-   (the panel's Deployments tab, or `deployment.allByCompose`) until it actually starts. Do not
-   cancel other projects' jobs to jump the line, and do not re-trigger — that only queues a second
-   build behind the first.
-3. Verify the build: once running, the top entry of the deployment list has description
-   `Commit: <hash>` matching `git rev-parse origin/main`; the build itself takes roughly 3
-   minutes and must end with status `done`. The old container keeps serving during the build and
-   the swap is brief.
-4. Live-probe: `curl -s https://amindhou.com/api/health` reports `"status":"ok"` with a low
-   `uptime` — seconds, not hours; a fresh container is proof the boot env gate passed — plus
-   `https://amindhou.com` returns 200 and one API contract spot-checks (e.g. a leaderboard GET).
-   Unattended, polling `/api/health` until `uptime` resets is the cheapest reliable signal.
-   A change with no success-path effect on the homepage does not alter the served markup, so
-   trust the uptime reset and the deployment status, never a diff of the HTML.
-
-5. Warm the live-data pages. The image is built without the GA4 and GitHub credentials, so the
+   No Deployment for the sha means the run never reached `release` (a gate failed, or the run is
+   still going). `failure` carries Dokploy's reason. Only `success` means it deployed.
+2. Live-probe: `curl -s https://amindhou.com/api/health` reports `"status":"ok"`,
+   `"checks":{"db":"connected"}` and an `uptime` (seconds) shorter than the time since the
+   release; a fresh container is proof the boot env gate passed. Then `https://amindhou.com`
+   returns 200 and one API contract spot-checks (e.g. a leaderboard GET). A change with no
+   success-path effect on the homepage does not alter the served markup, so trust the uptime
+   reset and the Deployment status, never a diff of the HTML.
+3. Warm the live-data pages. The image is built without the GA4 and GitHub credentials, so the
    build's prerender of `/` carries fallback figures and `/work/<slug>` has no prerender at all.
    The `/work` pages need no wait: each answers `MISS` once, then `HIT`. `/` only regenerates
-   once the build-time page is more than 300 s old, and the build takes about 3 minutes, so wait
-   until 300 s after the deployment finished before the first request (Next sends no `age` header,
-   so the deployment's finish time is the clock). Inside that window it answers `HIT` on the baked
-   fallback, which is not a GA4 fault. Then:
+   once the build-time page is more than 300 s old; the clock starts at the `image` job's build,
+   not at the deploy, so it has usually elapsed by the time Dokploy deploys (Next sends no `age`
+   header). Inside that window it answers `HIT` on the baked fallback, which is not a GA4 fault.
+   Then:
    ```bash
    for p in /work/shorty /work/unotes /work/caramel /work/upup /work/getitdone; do
      curl -s -o /dev/null "https://amindhou.com$p"; done
@@ -154,49 +159,50 @@ it; it is flagged for deletion.
    missing) or a `ga4.fetchMAU` Sentry event (the call failed). The reading itself is a 24 h cache
    that starts empty on every deploy.
 
-Do not consider a change shipped until steps 3 to 5 all pass. A push to `main`, a green CI
-run, and a "Deployment queued" reply are each not that.
+Do not consider a change shipped until steps 1 to 3 all pass. A merge to `main`, a green
+`release` job, and a Deployment without a `success` status are each not that.
 
-**Fallback — deploy from the server when the Dokploy API is unavailable** (exercised
-2026-09-18, when the agent's Dokploy MCP session had expired). Dokploy keeps a git checkout of
-`main` at `/etc/dokploy/compose/compose-index-multi-byte-microchip-5usn3s/code` with its own
-patched `compose.yml` (comments stripped, its network block appended — never overwrite it) and
-the prod `.env` (never print it). Over SSH as root on the server:
+**When the release did not deploy:**
 
-```bash
-cd /etc/dokploy/compose/compose-index-multi-byte-microchip-5usn3s/code
-git pull --ff-only origin main
-docker compose -p compose-index-multi-byte-microchip-5usn3s -f compose.yml up -d --build app
-```
-
-The `-p` project name must match the running stack exactly — read it from the app container's
-`com.docker.compose.project` label first — or compose creates a second stack with a fresh,
-empty `db-data` volume. Naming only the `app` service rebuilds and recreates the app container
-and leaves the running `db` untouched. This path leaves **no entry** in Dokploy's deployment
-list, so verify by the health `uptime` reset (step 4), not step 3, and expect the panel to keep
-showing the previous commit until the next `compose.deploy`.
+- A gate job failed (including `dependency-audit` on a newly published advisory): fix it on
+  `main`; the next green push releases. If the cause was transient (a registry hiccup), re-run
+  the whole workflow (`gh run rerun <run-id>`) so a fresh `release` job publishes again, but
+  only when that run is for the current `main` HEAD: compare `git ls-remote origin
+  refs/heads/main` with the run's `headSha` (`gh run view <run-id> --json headSha`). A re-run of
+  an older run republishes an older commit over a newer `main`; if `main` has moved on, push or
+  merge a new commit, or let the next `main` run release. Whether Dokploy re-reads an old
+  Deployment after a partial re-run turns the run green is unverified.
+- GHCR was slow to serve the digest anonymously: v2.0.0's readiness probe waits up to 5 minutes
+  and fails the `release` step after that. Before v2.0.0 (2026-11-07 and 2026-11-08) Dokploy's
+  pull failed with `denied: denied` and a manual re-run of the publish job deployed; re-run the
+  `release` job the same way, with the same check that the run is for the current `main` HEAD.
+- Never deploy by hand to jump the queue while a release is pending, and do not re-trigger: that
+  races the pending pull. The pre-cutover fallbacks (`compose.deploy` over the tailnet, and a
+  server-side `git pull` plus `docker compose up --build` in Dokploy's git checkout) no longer
+  apply: the cutover stored a raw compose and disconnected git, and neither has been exercised on
+  the pull-mode service.
 
 ### Rollback
 
-Verified procedure: `git revert` the bad commit(s), push to `main`, manually deploy the reverted
-`HEAD` (steps above), then re-run the same three verify/live-probe steps. Dokploy's panel exposes
-a rollback surface too, but only revert-and-redeploy has been exercised — treat the panel
-rollback as unverified rather than documenting it as procedure.
+`git revert` the bad commit(s) and push to `main`: the green run releases the reverted `HEAD`
+like any other merge. Then run the same verify steps. Dokploy's panel exposes a rollback surface
+too, but it has not been exercised here — treat it as unverified rather than documenting it as
+procedure.
 
 ### Restart / stop / start
 
-Use the compose service's Stop / Start controls in the Dokploy panel, or the same API pattern as
-deploy (`$DOKPLOY_URL/api/compose.<action>` with the `x-api-key` header and the `composeId`
-above, where `<action>` is `stop` or `start`). Both act on the **whole stack** — the `db`
-service goes down with the app — so expect a brief full outage, not a rolling swap. There is no
-compose-level `reload`.
+Use the compose service's Stop / Start controls in the Dokploy panel, or the Dokploy API from a
+machine on the tailnet (`$DOKPLOY_URL/api/compose.<action>` with the `x-api-key` header and the
+`composeId` above, where `<action>` is `stop` or `start`). Both act on the **whole stack** — the
+`db` service goes down with the app — so expect a brief full outage, not a rolling swap. There is
+no compose-level `reload`.
 
-For any code or commit change, the fix is a fresh `compose.deploy` (procedure above) or, when the
-API is unavailable, the server-side fallback; those two are the exercised paths. `compose.redeploy` and a container-only restart (`docker.restartContainer`
-with the full app container name from `docker.getContainers`, or `docker restart <name>` on the
-server) both exist and would be the lighter choice for a wedged process whose deployed code is
-fine — e.g. after manually repairing data in the db — but neither has been exercised here; treat
-them like the panel rollback (unverified) and fall back to `compose.deploy` if in doubt.
+For any code or commit change, the fix is a fresh release: push to `main` (Deploy, above).
+`compose.redeploy` and a container-only restart (`docker.restartContainer` with the full app
+container name from `docker.getContainers`, or `docker restart <name>` on the server) both exist
+and would be the lighter choice for a wedged process whose deployed code is fine — e.g. after
+manually repairing data in the db — but neither has been exercised here; treat them like the
+panel rollback (unverified).
 
 #### After a host reboot
 
@@ -277,7 +283,8 @@ DELETE FROM arcade_players WHERE id = '<uuid>' RETURNING id, handle;
 wrote a row trims its board back to the top 1000 by score (ties by earliest). So a board
 that looks capped at exactly 1000 rows is working as designed, and a player whose score fell
 outside the top 1000 has no row there (the API answers `you: null` for them on that board).
-`arcade_players` rows are not pruned (see DESIGN.md Known debt). `GET /api/arcade/scores` is
+Script Knight and Failover (removed 2026-11-29) left `arcade_scores` rows behind on purpose: nothing reads
+them and the API answers 400 for those game ids (DESIGN.md, Arcade backend). `arcade_players` rows are not pruned (see DESIGN.md Known debt). `GET /api/arcade/scores` is
 rate limited to 120 reads per 60 s per client IP; a client over it gets a 429 with `Retry-After`,
 and the in-memory counter resets when the app restarts. POST stays at 10 per 60 s.
 
@@ -418,14 +425,6 @@ described above (drives Swarm auto-restart on a wedged/crashed process only).
 **Does not exist**: any uptime pinger or external synthetic monitoring, and no alerting/paging of
 any kind. Nobody is notified if the site goes down — you find out by checking, or a visitor tells
 you.
-
-**Failover verifier (SHADOW rollout)**: every daily verification writes one `failover.verify` line
-(warn level, scope `arcade:failover-verify`, a JSON body with `outcome`, `reason`, `drift`, the
-claim and the replay). Find them by searching the app container's logs (see Logs above) for
-`failover.verify`; count `"outcome":"rejected"` and `"outcome":"shadow-accepted"` against the passes.
-From #141 on, `failover.verify` lines with reason `too many replays, try again shortly` (per-client/process
-cap 429s) or `the verifier is busy, try again` (503s) are excluded from the legitimate-failure count
-(both strings live in `src/lib/arcade/verify-reasons.ts`).
 
 **AI-chat run failures**: these now reach Sentry, as of 2026-07-31. CopilotKit reports them as
 `RUN_ERROR` events inside the SSE stream while still answering HTTP 200, so nothing throws
@@ -686,15 +685,6 @@ last thing in the file. It shares specificity with the base rules it overrides (
 order — is what decides, not the media query. Moving this block earlier in the file would
 silently stop it from winning. To emulate the preference in a browser for testing, use the
 `--force-prefers-reduced-motion` flag rather than OS-level settings.
-
-### Script Knight's sandbox needs real Workers
-
-jsdom has no `Worker`, so unit tests cover the sandbox in pieces: `worker-core.ts` (the worker's
-whole body) is driven with a fake `post` and scope, and `run-client.ts` with a fake Worker and
-fake timers. Neither proves the bundled worker file loads, that `lockDown` can remove every name
-in a real worker scope, or that the watchdog kills a real infinite loop. Only a real browser
-does: the e2e spec runs a program against a production build. If a Script Knight run reports
-"The sandbox stopped unexpectedly" in a real browser, check the worker chunk first.
 
 ### Browser automation against this site (QA-agent gotchas, learned 2026-07)
 

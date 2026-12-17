@@ -15,12 +15,12 @@ import {
 } from "@/app/games/password-game/hints/hints-content";
 import { GET } from "../route";
 
-// No game is hidden today, so the hidden path gets a registry with Failover hidden.
-function mockFailoverHidden() {
+// No game is hidden today, so the hidden path gets a registry with Typing Speed hidden.
+function mockTypingSpeedHidden() {
   vi.resetModules();
   vi.doMock("@/app/games/games-meta", async (importOriginal) => {
     const actual = await importOriginal<typeof import("@/app/games/games-meta")>();
-    const GAMES = actual.GAMES.map((g) => (g.slug === "failover" ? { ...g, hidden: true } : g));
+    const GAMES = actual.GAMES.map((g) => (g.slug === "typing-speed" ? { ...g, hidden: true } : g));
     return {
       ...actual,
       GAMES,
@@ -107,10 +107,10 @@ describe("GET /llms.txt with a hidden game", () => {
   });
 
   it("never lists the hidden game, and still lists the rest", async () => {
-    mockFailoverHidden();
+    mockTypingSpeedHidden();
     const { GET: hiddenGET } = await import("../route");
     const body = await hiddenGET().text();
-    expect(body).not.toContain("/games/failover)");
+    expect(body).not.toContain("/games/typing-speed)");
     expect(body).toContain("/games/hextris)");
   });
 });

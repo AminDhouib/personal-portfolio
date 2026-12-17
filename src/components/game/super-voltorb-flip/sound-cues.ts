@@ -1,13 +1,16 @@
-// Original sound design for Super Voltorb Flip. Every effect and fanfare is a
-// table of notes and noise hits; synth.ts turns a table into Web Audio nodes.
-// Nothing here is transcribed from any game: the figures are our own. Times
-// are milliseconds from the start of the cue, pitches are MIDI numbers
-// converted once at load. Cue lengths (`ms`) are a gameplay timing contract:
-// the win sequence waits for `levelClear`, and the risk fanfare gates the board
-// for exactly RISK_WARNING_MS (the same figure the muted path waits).
-// The round-cleared and round-lost jingles are now the original recordings (music.ts, T-6535):
-// the `levelClear` and `gameOver` tables below no longer sound, and only their `ms` is used,
-// as the round flow's timing.
+// Timing contract and legacy synth tables for Super Voltorb Flip.
+//
+// Every sound effect and the risk-warning fanfare now play the original recordings
+// (sfx-samples.ts, T-22784), and so do the round-cleared and round-lost jingles (music.ts,
+// T-6535). The tables below were the synthesized stand-ins and no longer sound; they are kept
+// only because the timing constants and the `ms` of `levelClear` and `gameOver` live
+// here. Times are milliseconds from the start of the cue, pitches are MIDI numbers converted
+// once at load.
+//
+// The cue lengths are a gameplay timing contract: the win sequence waits for LEVEL_WIN_MS and the
+// risk fanfare gates the board for exactly RISK_WARNING_MS (the same figure the muted path
+// waits). RISK_WARNING_MS is the length of the original fanfare recording (3.145 s), which is
+// how long the original game held the board.
 
 export type Wave = "sine" | "square" | "triangle" | "sawtooth";
 
@@ -34,7 +37,7 @@ export interface Cue {
   noise: readonly NoiseHit[];
 }
 
-export const RISK_WARNING_MS = 2100;
+export const RISK_WARNING_MS = 3150;
 export const LEVEL_WIN_MS = 2000;
 export const GAME_OVER_MS = 2600;
 
@@ -191,5 +194,3 @@ export const CUES = {
     noise: NO_NOISE,
   },
 } satisfies Record<string, Cue>;
-
-export type CueName = keyof typeof CUES;

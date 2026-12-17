@@ -20,21 +20,12 @@ describe("GAMES featured flag", () => {
       "typing-speed",
       "super-voltorb-flip",
       "password-game",
-      "script-knight",
-      "failover",
     ]);
   });
 
-  it("lists Script Knight publicly, without the featured flag", () => {
-    const knight = GAMES.find((game) => game.slug === "script-knight");
-    expect(knight?.hidden).toBeUndefined();
-    expect(knight?.featured).toBeUndefined();
-    expect(knight?.accent).toBe("#4ade80");
-  });
-
-  it("lists Failover publicly, without the featured flag", () => {
-    const failover = GAMES.find((game) => game.slug === "failover");
-    expect(failover?.hidden).toBeUndefined();
-    expect(failover?.featured).toBeUndefined();
+  it("no longer lists the removed games (T-22786)", () => {
+    const slugs: string[] = GAMES.map((game) => game.slug);
+    expect(slugs).not.toContain("script-knight");
+    expect(slugs).not.toContain("failover");
   });
 });

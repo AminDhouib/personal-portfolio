@@ -1,4 +1,5 @@
-import { CUES, type CueName } from "./sound-cues";
+import { CUES } from "./sound-cues";
+import { SFX_BASE, SFX_NAMES, SFX_SAMPLES, type SfxName } from "./sfx-samples";
 import {
   GAME_OVER_JINGLE,
   LEVEL_WIN_JINGLE,
@@ -9,19 +10,22 @@ import {
 import { isTextEntryTarget } from "../text-entry";
 import {
   createMaster,
-  scheduleCue,
+  playSample,
   setMasterMuted,
+  type BufferLike,
   type CtxLike,
   type CueHandle,
   type Master,
 } from "./synth";
 
-// Super Voltorb Flip's audio facade. Sound effects and the risk-warning fanfare
-// are synthesized from the tables in sound-cues.ts; the background music (intro,
-// then loop) and the round-cleared and round-lost jingles are the original
-// recordings (music.ts). Every function here is safe to call during SSR and when
-// the browser has no AudioContext: cues and jingles then still "end" at their
-// nominal cue length, so the round flow's timing does not depend on audio.
+// Super Voltorb Flip's audio facade. Every sound effect and the risk-warning fanfare play the
+// original recordings (sfx-samples.ts, T-22784), decoded once into AudioBuffers and played
+// through the master gain in synth.ts, so mute and the limiter stay in one place and rapid
+// repeats overlap. The background music (intro, then loop) and the round-cleared and round-lost
+// jingles are the original recordings too (music.ts, T-6535), played through HTMLAudioElement.
+// Every function here is safe to call during SSR and when the browser has no AudioContext: cues
+// and jingles then still "end" at their nominal length, so the round flow's timing does not
+// depend on audio. A recording that fails to load or decode is silent; nothing stands in for it.
 
 let globalMuted = false;
 let master: Master | null = null;
@@ -82,6 +86,8 @@ function getMaster(): Master | null {
     if (!Ctor) return null;
     const ctx: CtxLike = new Ctor();
     master = createMaster(ctx, globalMuted);
+    // Every recording starts decoding now, so by the second cue none is waiting on a decode.
+    for (const name of SFX_NAMES) void decodeSample(name, master);
     return master;
   } catch {
     // silent-ok: a blocked or unsupported AudioContext must not throw into the game loop.
@@ -98,51 +104,168 @@ function wake(m: Master): void {
   m.ctx.resume?.().catch(() => undefined);
 }
 
-interface LiveCue {
-  timer: number;
-  handle: CueHandle | null;
+// ---- Sound effects: the original recordings, fetched once, decoded once, replayed per cue. ----
+
+// The encoded bytes (a fetch, no gesture needed) and the decoded buffers (needs the context).
+// A failed fetch or decode drops its entry, so the next cue tries again; until one succeeds the
+// cue is silent and the round flow runs on its timer.
+const sampleBytes = new Map<SfxName, Promise<ArrayBuffer | null>>();
+const sampleDecoding = new Map<SfxName, Promise<BufferLike | null>>();
+const decoded = new Map<SfxName, BufferLike>();
+
+// A cue whose recording is still loading when it is asked for plays when ready, unless it is
+// this late: a tile-flip click half a second after the tile turned would be worse than none.
+// The risk fanfare is exempt: it gates the board and must always be heard.
+const MAX_LATE_MS = 400;
+// A recording that has not arrived in this long is given up on (and retried by the next cue).
+const SFX_FETCH_TIMEOUT_MS = 15_000;
+
+function fetchSampleBytes(name: SfxName): Promise<ArrayBuffer | null> {
+  const existing = sampleBytes.get(name);
+  if (existing) return existing;
+  if (typeof fetch !== "function") return Promise.resolve(null);
+  const p = Promise.resolve()
+    .then(() =>
+      fetch(`${SFX_BASE}/${SFX_SAMPLES[name].file}`, {
+        signal: AbortSignal.timeout(SFX_FETCH_TIMEOUT_MS),
+      }),
+    )
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    // silent-ok: a recording that will not load leaves its cue silent; the next cue retries.
+    .catch(() => null)
+    .then((bytes) => {
+      if (!bytes) sampleBytes.delete(name);
+      return bytes;
+    });
+  sampleBytes.set(name, p);
+  return p;
 }
 
-// One-shot cues still sounding, so stopAllCues() can silence them on unmount.
-const liveCues = new Set<LiveCue>();
+function decodeSample(name: SfxName, m: Master): Promise<BufferLike | null> {
+  const existing = sampleDecoding.get(name);
+  if (existing) return existing;
+  const p = fetchSampleBytes(name)
+    .then((bytes) => (bytes ? m.ctx.decodeAudioData(bytes) : null))
+    .then(
+      (buffer) => {
+        if (buffer) decoded.set(name, buffer);
+        else sampleDecoding.delete(name);
+        return buffer;
+      },
+      // silent-ok: an undecodable recording (its bytes are spent) is refetched by the next cue.
+      () => {
+        sampleDecoding.delete(name);
+        sampleBytes.delete(name);
+        return null;
+      },
+    );
+  sampleDecoding.set(name, p);
+  return p;
+}
 
-function playCue(name: CueName): Promise<void> {
-  const cue = CUES[name];
+/**
+ * Start fetching every sound-effect recording (about 170 KB in all) so the first flip is not
+ * silent or late. Called with the background music, once the page has loaded or the player has
+ * touched the game. It only fetches: the AudioContext is created by the first cue (browsers
+ * refuse one before a gesture), except when the page already has user activation, where it is
+ * created and the recordings are decoded right away. Idempotent and safe in SSR.
+ */
+export function preloadSfx(): void {
+  if (typeof window === "undefined") return;
+  for (const name of SFX_NAMES) void fetchSampleBytes(name);
+  if (typeof navigator !== "undefined" && navigator.userActivation?.hasBeenActive) getMaster();
+}
+
+// Two things outlive a cue's nominal length and must stay cancellable: a recording that is still
+// loading, and a voice that is still sounding (the timer and the source end are two clocks). So the
+// gameplay-completion timers, the sounding voices and the loads in flight are tracked on their
+// own: `completionTimers` (cleared by teardown, never resolving a cancelled cue), `voices` (until
+// the source's `ended`), and `generation` (bumped by teardown, so a load that finishes after it
+// is ignored).
+const completionTimers = new Set<number>();
+const voices = new Set<CueHandle>();
+let generation = 0;
+
+// Counts the times the tab went hidden, so a cue can tell that the tab was hidden at any point while
+// its recording loaded, not only at the instant the load finished (hide, return, then decode).
+// Listening starts with the first cue and is never removed: one listener for the page's life.
+let hiddenEpoch = 0;
+let watchingVisibility = false;
+function watchVisibility(): void {
+  if (watchingVisibility || typeof document === "undefined") return;
+  watchingVisibility = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hiddenEpoch += 1;
+  });
+}
+
+function playCue(name: SfxName): Promise<void> {
+  const sample = SFX_SAMPLES[name];
   return new Promise((resolve) => {
     if (globalMuted || typeof window === "undefined") return resolve();
     const m = getMaster();
-    let handle: CueHandle | null = null;
-    if (m) {
-      wake(m);
-      handle = scheduleCue(m.ctx, m.out, cue, m.ctx.currentTime);
-    }
-    // Resolve at the cue's end even without audio, so gameplay that awaits a
+    // A monotonic clock: a system-clock jump while the recording loads must not skew the offset.
+    const askedAt = performance.now();
+    const asked = generation;
+    const hiddenAtAsk = hiddenEpoch;
+    // Already hidden when asked: no later visibilitychange will say so, so remember it here.
+    const askedHidden = typeof document !== "undefined" && document.hidden;
+    watchVisibility();
+    // Resolve at the recording's nominal end even without audio, so gameplay that awaits a
     // cue (the risk fanfare gating the board) keeps the same pacing.
-    const live: LiveCue = {
-      handle,
-      timer: window.setTimeout(() => {
-        liveCues.delete(live);
-        resolve();
-      }, cue.ms),
+    const timer = window.setTimeout(() => {
+      completionTimers.delete(timer);
+      resolve();
+    }, sample.ms);
+    completionTimers.add(timer);
+    if (!m) return;
+    wake(m);
+    // `lateMs` is how far into the cue's own timeline the sound starts. A recording that loaded
+    // late starts there, not from the top, so it still ends when the timer does and the fanfare
+    // never sounds over the flip it gates.
+    const start = (buffer: BufferLike, lateMs: number) => {
+      const handle = playSample(
+        m.ctx,
+        m.out,
+        buffer,
+        sample.volume,
+        m.ctx.currentTime,
+        lateMs / 1000,
+        () => voices.delete(handle),
+      );
+      voices.add(handle);
     };
-    liveCues.add(live);
+    const ready = decoded.get(name);
+    if (ready) return start(ready, 0);
+    void decodeSample(name, m).then((buffer) => {
+      if (!buffer || asked !== generation || globalMuted) return;
+      // The hidden-tab handler stops the music; a cue whose tab was hidden at any point while it
+      // loaded (even if it is back by now) stays silent too.
+      if (askedHidden || hiddenEpoch !== hiddenAtAsk) return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      const lateMs = Math.max(0, performance.now() - askedAt);
+      if (lateMs >= sample.ms || lateMs / 1000 >= buffer.duration) return;
+      if (name !== "riskWarning" && lateMs > MAX_LATE_MS) return;
+      start(buffer, lateMs);
+    });
   });
 }
 
 /**
- * The game's teardown for cues and gesture listeners: silence every one-shot cue still sounding,
- * drop its end timer and remove the armed jingle-unlock listeners. A cancelled
- * cue's promise never resolves: its only awaiter is the component being torn
- * down, and resolving it would release a lock on a board nobody sees.
+ * The game's teardown for cues and gesture listeners: silence every voice still sounding (even
+ * one past its nominal length), drop the end timers, make every recording still loading start
+ * nothing when it lands, and remove the armed jingle-unlock listeners. A cancelled cue's promise
+ * never resolves: its only awaiter is the component being torn down, and resolving it would
+ * release a lock on a board nobody sees.
  */
 export function stopAllCues(): void {
   disarmUnlockListeners?.();
   if (typeof window === "undefined") return;
-  for (const live of liveCues) {
-    window.clearTimeout(live.timer);
-    live.handle?.stop();
-  }
-  liveCues.clear();
+  generation += 1;
+  for (const timer of completionTimers) window.clearTimeout(timer);
+  completionTimers.clear();
+  for (const voice of voices) voice.stop();
+  voices.clear();
 }
 
 // One-shot effects. Each returns a promise that resolves when the cue ends;
@@ -344,10 +467,12 @@ function warmLoopSoon(): void {
  * stop (the page opening, a hidden tab, an unmount) plays the original intro once and then the
  * original loop; a restart after a fade goes straight to the loop. It is the same at every
  * level. One element plays both so the loop starts without a fresh user gesture (a browser that
- * let the intro start lets the same element carry on).
+ * let the intro start lets the same element carry on). It also starts the sound-effect preload
+ * (preloadSfx), so the effects are fetched when the music is, not on the first flip.
  */
 export function playMusic(_level: number): void {
   if (typeof window === "undefined") return;
+  preloadSfx();
   if (music) return;
   cancelGestureRetry?.();
   const first = introPlayed ? MUSIC_LOOP : MUSIC_INTRO;

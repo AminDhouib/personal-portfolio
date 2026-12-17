@@ -9,6 +9,8 @@ describe("midiHz", () => {
   });
 });
 
+// Since T-22784 these tables no longer sound: every effect plays an original recording (see
+// audio.test.ts). They are kept for the timing contract below and for the synth scheduler tests.
 describe("CUES", () => {
   const entries = Object.entries(CUES);
 
@@ -72,8 +74,10 @@ describe("CUES", () => {
   });
 
   it("pins the durations the round flow waits on", () => {
-    // RISK_WARNING_MS equals the literal the muted path in super-voltorb-flip.tsx waits.
-    expect(RISK_WARNING_MS).toBe(2100);
+    // RISK_WARNING_MS is how long the board is held, muted or not. 3150 ms is the original
+    // fanfare recording (3.145 s) rounded up, so the board unlocks when the fanfare has ended
+    // (T-22784; the synthesized fanfare it replaced was 2100 ms).
+    expect(RISK_WARNING_MS).toBe(3150);
     expect(CUES.riskWarning.ms).toBe(RISK_WARNING_MS);
     expect(CUES.levelClear.ms).toBe(LEVEL_WIN_MS);
     expect(CUES.gameOver.ms).toBe(GAME_OVER_MS);

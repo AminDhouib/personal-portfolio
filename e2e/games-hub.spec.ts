@@ -23,9 +23,6 @@ const HUB_KEYS = [
   "hextris_highscores",
   "svf:progress",
   "typing-high-score",
-  "knight:progress",
-  "knight:stats",
-  "failover:stats",
 ];
 
 const SEEDED: Record<string, string> = {
@@ -37,18 +34,6 @@ const SEEDED: Record<string, string> = {
   hextris_highscores: JSON.stringify([9100, 400]),
   "svf:progress": JSON.stringify({ currentLevel: 4, totalScore: 1200 }),
   "typing-high-score": "87",
-  "knight:progress": JSON.stringify({
-    v: 1,
-    towers: { "narrow-path": { best: { "1": { score: 90, grade: 2, turns: 12 } } } },
-  }),
-  "knight:stats": JSON.stringify({ v: 1, bestDaily: { day: "2026-10-16", score: 1250 } }),
-  "failover:stats": JSON.stringify({
-    v: 1,
-    bestSeconds: 342,
-    bestScore: 8420,
-    runs: 7,
-    lastDailyDay: null,
-  }),
 };
 
 const CORRUPT: Record<string, string> = {
@@ -57,9 +42,6 @@ const CORRUPT: Record<string, string> = {
   hextris_highscores: "{oops",
   "svf:progress": "null",
   "typing-high-score": "-4",
-  "knight:progress": "{oops",
-  "knight:stats": "null",
-  "failover:stats": "{oops",
 };
 
 const EMPTY_COPY = "Play any game and your bests on this device show up here.";
@@ -111,20 +93,8 @@ function seeded(data: Record<string, string>) {
 function arcadeBody(slug: string, variant: Variant, longNames: boolean) {
   // Voltorb scores are coins on a board that pays at most a few hundred, so its rows step by 100.
   const voltorb = slug === "super-voltorb-flip";
-  const knight = slug === "script-knight";
-  const failover = slug === "failover";
-  const top =
-    slug === "space-shooter" ? 48210 : voltorb ? 384 : knight ? 1250 : failover ? 8420 : 9100;
-  const first =
-    slug === "space-shooter"
-      ? "Nova"
-      : voltorb
-        ? "Pika"
-        : knight
-          ? "Lancelot"
-          : failover
-            ? "Sre"
-            : "Kite";
+  const top = slug === "space-shooter" ? 48210 : voltorb ? 384 : 9100;
+  const first = slug === "space-shooter" ? "Nova" : voltorb ? "Pika" : "Kite";
   const names = [longNames ? LONG_NAME : first, "Orbit", "Vega"];
   const entries =
     variant === "empty"
@@ -303,7 +273,7 @@ test.describe("Today strip", () => {
     await mockBoards(page, "populated");
     await page.goto("/games");
     await settle(page);
-    await expect(page.getByTestId("today-tile")).toHaveCount(8);
+    await expect(page.getByTestId("today-tile")).toHaveCount(6);
     await expect(tile(page, "password-game")).toHaveAttribute("data-state", "ready");
     await expect(tile(page, "password-game")).toContainText("Daily run");
     await expect(tile(page, "password-game")).toContainText("Ada");
@@ -317,10 +287,6 @@ test.describe("Today strip", () => {
     await expect(tile(page, "hextris")).toContainText("9,100");
     await expect(tile(page, "super-voltorb-flip")).toContainText("Pika");
     await expect(tile(page, "super-voltorb-flip")).toContainText("384");
-    await expect(tile(page, "script-knight")).toContainText("Lancelot");
-    await expect(tile(page, "script-knight")).toContainText("1,250");
-    await expect(tile(page, "failover")).toContainText("Sre");
-    await expect(tile(page, "failover")).toContainText("8,420");
     await expect(page.getByTestId("hub-today-reset")).toContainText("(00:00 UTC)");
   });
 
@@ -349,15 +315,13 @@ test.describe("Today strip", () => {
       storageState: seeded({ ...SEEDED, "arcade:player:v1": '{"id":"should-never-be-sent"}' }),
     });
 
-    test("asks for exactly eight public reads and never passes a player id", async ({ page }) => {
+    test("asks for exactly six public reads and never passes a player id", async ({ page }) => {
       const requested = await mockBoards(page, "populated");
       await page.goto("/games");
       await settle(page);
       expect([...requested].sort()).toEqual(
         [
-          "/api/arcade/scores?game=failover&board=daily",
           "/api/arcade/scores?game=hextris&board=daily",
-          "/api/arcade/scores?game=script-knight&board=daily",
           "/api/arcade/scores?game=space-shooter&board=daily",
           "/api/arcade/scores?game=super-voltorb-flip&board=daily",
           "/api/arcade/scores?game=tower-stacker&board=daily",
@@ -386,7 +350,7 @@ test.describe("Today strip", () => {
       expect(top, "the strip must start below the 200px preload margin").toBeGreaterThan(650);
       expect(requested).toEqual([]);
       await settle(page);
-      expect(requested).toHaveLength(8);
+      expect(requested).toHaveLength(6);
     });
   });
 });
@@ -411,13 +375,6 @@ test.describe("On this device", () => {
       await expect(chip(page, "super-voltorb-flip")).not.toContainText("best level");
       await expect(chip(page, "typing-speed")).toContainText("87");
       await expect(chip(page, "typing-speed")).toHaveAttribute("href", "/games/typing-speed");
-      await expect(chip(page, "script-knight")).toContainText("Floors cleared");
-      await expect(chip(page, "script-knight")).toContainText("1 of 18");
-      await expect(chip(page, "script-knight")).toContainText("Best daily 1,250");
-      await expect(chip(page, "script-knight")).toHaveAttribute("href", "/games/script-knight");
-      await expect(chip(page, "failover")).toContainText("8,420");
-      await expect(chip(page, "failover")).toContainText("Survived 5:42");
-      await expect(chip(page, "failover")).toHaveAttribute("href", "/games/failover");
     });
 
     test("only reads: seeded values are unchanged and no player or wallet key appears", async ({
@@ -446,7 +403,7 @@ test.describe("On this device", () => {
     await page.goto("/games");
     await expect(page.getByTestId("hub-device")).toHaveAttribute("data-state", "empty");
     await expect(page.getByTestId("hub-device-caption")).toHaveText(EMPTY_COPY);
-    await expect(page.getByTestId("stat-chip")).toHaveCount(7);
+    await expect(page.getByTestId("stat-chip")).toHaveCount(5);
   });
 
   test.describe("with corrupt stored values", () => {
@@ -660,7 +617,7 @@ test.describe("at phone width", () => {
     const heights = await page
       .locator('[data-testid="today-tile"] a, [data-testid="stat-chip"]')
       .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
-    expect(heights).toHaveLength(TODAY_SOURCES.length + 7);
+    expect(heights).toHaveLength(TODAY_SOURCES.length + 5);
     for (const value of heights) expect(value).toBeGreaterThanOrEqual(44);
   });
 });
@@ -693,5 +650,30 @@ test.describe("at desktop width", () => {
     // One tile in the first of three columns covers a third of the grid; a full last row, a
     // spanning lone tile or two tiles all cover more than half.
     expect(span(lastRow)).toBeGreaterThan(span(boxes) / 2);
+  });
+});
+
+// Failover and Script Knight were removed (T-22786): their old URLs answer one permanent redirect
+// to the hub (src/proxy.ts) instead of a 404, with or without a trailing slash.
+test.describe("removed games", () => {
+  for (const path of [
+    "/games/failover",
+    "/games/failover/",
+    "/games/script-knight",
+    "/games/script-knight/",
+  ]) {
+    test(`${path} redirects permanently to /games`, async ({ request }) => {
+      const res = await request.get(path, { maxRedirects: 0 });
+      expect(res.status()).toBe(308);
+      expect(new URL(res.headers().location ?? "", "http://x").pathname).toBe("/games");
+    });
+  }
+
+  test("the hub no longer links either game", async ({ page }) => {
+    await mockBoards(page, "populated");
+    await page.goto("/games");
+    await expect(
+      page.locator('a[href="/games/failover"], a[href="/games/script-knight"]'),
+    ).toHaveCount(0);
   });
 });
