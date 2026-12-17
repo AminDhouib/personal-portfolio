@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { projects } from "../projects";
 import { experience } from "../experience";
-import { CLIENT_COUNT } from "../profile";
+import { CLIENT_ENGAGEMENTS } from "../profile";
 
 const publicPath = (p: string) => join(process.cwd(), "public", p);
 
@@ -74,9 +74,9 @@ describe("work history labels", () => {
 });
 
 describe("client count", () => {
-  it("is the one CLIENT_COUNT in the experience bullet", () => {
+  it("is the one CLIENT_ENGAGEMENTS in the experience bullet", () => {
     const devino = experience.find((e) => e.company === "Devino");
-    expect(devino?.highlights.join(" ")).toContain(`${CLIENT_COUNT}+ satisfied clients`);
+    expect(devino?.highlights.join(" ")).toContain(`${CLIENT_ENGAGEMENTS}+ client engagements`);
   });
 });
 
@@ -97,7 +97,8 @@ describe("claims that no file may make", () => {
   ];
   const FORBIDDEN: [RegExp, string][] = [
     [/top[- ]rated/i, "Upwork shows no Top Rated badge"],
-    [/\b100\+ (satisfied )?clients/i, "the client count is CLIENT_COUNT"],
+    [/\b(50|100)\+ (satisfied )?clients/i, "the client count is CLIENT_ENGAGEMENTS, sourced"],
+    [/Satisfied Clients/, "an unsourced stat label, retired on devino-landing-page too"],
     [/cumulative 20K/i, "the 20K user line is stale by ~10x"],
   ];
 

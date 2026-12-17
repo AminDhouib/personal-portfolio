@@ -48,7 +48,7 @@ describe("buildAminAiSystemPrompt", () => {
   it("preserves the rate and headline stats", () => {
     expect(prompt).toContain("$50-75");
     expect(prompt).toContain("$1M+");
-    expect(prompt).toContain("50+ clients");
+    expect(prompt).toContain("60+ client engagements");
     expect(prompt).toContain(`${formatUsersFloor(combinedMonthlyUsers())} monthly active users`);
     expect(prompt).toContain("5.0/5.0");
     expect(prompt).toContain("99.99%");

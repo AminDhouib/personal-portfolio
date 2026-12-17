@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { motion, useInView, useMotionValue, useTransform, animate } from "framer-motion";
 import { Star, Server } from "lucide-react";
 import { Reveal } from "@/components/ui/reveal";
-import { CLIENT_COUNT } from "@/data/profile";
+import { CLIENT_ENGAGEMENTS } from "@/data/profile";
 
 interface CounterProps {
   target: number;
@@ -77,10 +77,10 @@ export function ProofBar({ usersK }: { usersK: number }) {
       color: "var(--color-accent-green)",
     },
     {
-      target: CLIENT_COUNT,
+      target: CLIENT_ENGAGEMENTS,
       suffix: "+",
-      label: "Clients",
-      subtitle: "Successful projects shipped",
+      label: "Engagements",
+      subtitle: "Client projects on Upwork and Contra",
       color: "var(--color-accent-blue)",
     },
     {
