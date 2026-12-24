@@ -2,7 +2,7 @@
 # must match it; the digest pins the image content so a re-tagged upstream
 # cannot silently change what prod runs. Dependabot bumps the tag and digest
 # together but not .nvmrc, so its node PRs need .nvmrc moved by hand.
-FROM node:22.23.3-alpine@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS base
+FROM node:22.24.0-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS base
 
 # --- Dependencies ---
 FROM base AS deps
